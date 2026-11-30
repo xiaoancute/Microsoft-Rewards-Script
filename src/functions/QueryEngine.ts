@@ -1,6 +1,7 @@
 import type { HttpRequestConfig, HttpResponse } from '../util/Http'
 import * as fs from 'fs'
 import path from 'path'
+import { getProjectRoot } from '../util/ConfigSync'
 import { XMLParser } from 'fast-xml-parser'
 
 import { URLs } from '../constants/urls'
@@ -102,7 +103,8 @@ export class QueryCore {
                 wikirandom: () => this.getWikipediaRandom(langCode).catch(() => []),
                 hackernews: () => this.getHackerNewsTopics().catch(() => []),
                 reddit: () => this.getRedditTopics().catch(() => []),
-                local: () => this.getLocalQueryList()
+                local: () => this.getLocalQueryList(),
+                personal: () => this.getPersonalQueries()
             }
 
             const isRss = (source: string) => source === 'rss' || source.startsWith('rss.')
@@ -583,6 +585,104 @@ export class QueryCore {
         ]
 
         return entries.map(entry => stripHtml(readTitle(entry?.title)).trim()).filter(Boolean)
+    }
+
+    /**
+     * 个性化查询词：读取 queries/personal.json，按主题权重 + 句式模板组合，
+     * 并跳过最近 30 天用过的词，避免每天都是同一批。
+     */
+    getPersonalQueries(): string[] {
+        interface PersonalTopic {
+            name?: string
+            weight?: number
+            terms?: string[]
+        }
+        interface PersonalConfig {
+            topics?: PersonalTopic[]
+            patterns?: string[]
+            count?: number
+        }
+
+        const projectRoot = getProjectRoot()
+        const file = path.join(projectRoot, 'queries', 'personal.json')
+
+        let config: PersonalConfig
+        try {
+            config = JSON.parse(fs.readFileSync(file, 'utf8')) as PersonalConfig
+        } catch {
+            this.bot.logger.info(
+                this.bot.isMobile,
+                'QUERY-PERSONAL',
+                `未找到 ${file}，回退本地词库（复制 queries/personal.example.json 后即可自定义）`
+            )
+            return this.getLocalQueryList()
+        }
+
+        const topics = (config.topics ?? []).filter(topic => Array.isArray(topic.terms) && topic.terms.length > 0)
+        if (!topics.length) return this.getLocalQueryList()
+
+        const patterns = config.patterns?.length ? config.patterns : ['{term} 怎么选', '{term} 推荐', '{term} 使用体验']
+        const count = Math.max(1, Math.min(200, config.count ?? 40))
+        const recent = new Set(this.loadPersonalHistory(projectRoot))
+        const weighted = topics.flatMap(topic => Array<PersonalTopic>(Math.max(1, topic.weight ?? 1)).fill(topic))
+        const generated: string[] = []
+        const pick = <T>(items: T[]): T => items[Math.floor(Math.random() * items.length)] as T
+
+        let guard = 0
+        while (generated.length < count && guard < count * 40) {
+            guard++
+            const topic = pick(weighted)
+            const terms = topic.terms ?? []
+            if (!terms.length) continue
+            const term = pick(terms)
+            let query = pick(patterns).replaceAll('{term}', term)
+            if (query.includes('{term2}')) {
+                const others = terms.filter(item => item !== term)
+                query = others.length ? query.replaceAll('{term2}', pick(others)) : query.replaceAll('{term2}', '').trim()
+            }
+            query = query.replace(/\s+/g, ' ').trim()
+            if (!query || recent.has(query) || generated.includes(query)) continue
+            generated.push(query)
+        }
+
+        this.savePersonalHistory(projectRoot, generated)
+        this.bot.logger.info(
+            this.bot.isMobile,
+            'QUERY-PERSONAL',
+            `个性化词库生成 ${generated.length} 条 | 主题=${topics.map(t => t.name ?? '未命名').join('/')}`
+        )
+        return generated
+    }
+
+    private personalHistoryFile(projectRoot: string): string {
+        return path.join(projectRoot, 'logs', 'personal-queries.json')
+    }
+
+    private loadPersonalHistory(projectRoot: string): string[] {
+        try {
+            const raw = JSON.parse(fs.readFileSync(this.personalHistoryFile(projectRoot), 'utf8')) as {
+                entries?: { q?: string; d?: string }[]
+            }
+            const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000
+            return (raw.entries ?? [])
+                .filter(entry => entry.q && entry.d && Date.parse(entry.d) >= cutoff)
+                .map(entry => entry.q as string)
+        } catch {
+            return []
+        }
+    }
+
+    private savePersonalHistory(projectRoot: string, queries: string[]): void {
+        try {
+            const today = new Date().toISOString().slice(0, 10)
+            const previous = this.loadPersonalHistory(projectRoot)
+            const entries = [...previous, ...queries].slice(-600).map(q => ({ q, d: today }))
+            const file = this.personalHistoryFile(projectRoot)
+            fs.mkdirSync(path.dirname(file), { recursive: true })
+            fs.writeFileSync(file, JSON.stringify({ entries }, null, 1))
+        } catch {
+            // 历史写入失败不影响主流程
+        }
     }
 
     getLocalQueryList(): string[] {

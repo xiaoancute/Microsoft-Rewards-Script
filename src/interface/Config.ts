@@ -68,7 +68,15 @@ export interface QuietHoursRule {
     end: string
 }
 
-export type QueryEngine = 'china' | 'google' | 'wikipedia' | 'wikirandom' | 'hackernews' | 'reddit' | 'local'
+export type QueryEngine =
+    | 'china'
+    | 'google'
+    | 'wikipedia'
+    | 'wikirandom'
+    | 'hackernews'
+    | 'reddit'
+    | 'local'
+    | 'personal'
 
 export type RssFeedSelector = 'rss' | `rss.${string}`
 export type QueryEngineEntry = QueryEngine | RssFeedSelector
