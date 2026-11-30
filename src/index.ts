@@ -747,6 +747,8 @@ export class MicrosoftRewardsBot {
                 await this.browser.func.checkpointActiveSession('PRE-BROWSER-CLOSE')
                 await this.browser.func.closeBrowser(session.context, accountEmail)
             })
+            // 桌面会话结束后把 HTTP 层的 UA / Client Hints 切回移动端身份
+            this.browserFactory.syncHttpHeaders(true)
         }
 
         try {

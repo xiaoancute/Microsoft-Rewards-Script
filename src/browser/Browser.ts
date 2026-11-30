@@ -34,6 +34,7 @@ interface BrowserCreationResult {
 class Browser {
     private readonly bot: MicrosoftRewardsBot
     private readonly fingerprintGenerator = new FingerprintGenerator()
+    private readonly httpHeadersByPlatform: { mobile?: Record<string, string>; desktop?: Record<string, string> } = {}
     private readonly userAgentManager: UserAgentManager
     private static readonly BROWSER_ARGS = [
         '--mute-audio',
@@ -136,7 +137,13 @@ class Browser {
                 ...(useRealEdge && { channel: 'msedge' as const }),
                 ...(executablePath && { executablePath }),
                 ...(proxyConfig && { proxy: proxyConfig }),
-                args: [...Browser.BROWSER_ARGS, ...sandboxArgs, ...certArgs]
+                args: [
+                    ...Browser.BROWSER_ARGS,
+                    ...sandboxArgs,
+                    ...certArgs,
+                    // 浏览器级 WebRTC 策略：禁用非代理 UDP，避免暴露本机局域网 IP
+                    ...(blockWebRTC ? ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp'] : [])
+                ]
             })
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error)
@@ -198,6 +205,8 @@ class Browser {
 
                 fingerprint =
                     (reuseFingerprint && savedFingerprint) || (await this.generateFingerprint(this.bot.isMobile))
+                // UA 里的版本号必须与实际内核一致，否则指纹站会判定"浏览器版本不同"
+                fingerprint = this.alignUserAgentVersion(fingerprint, browser.version())
 
                 const screen = fingerprint.fingerprint.screen
 
@@ -207,6 +216,8 @@ class Browser {
                     newContextOptions: {
                         permissions: [],
                         ignoreHTTPSErrors: ignoreCertificateErrors,
+                        // 语言走原生 context 参数：patchright 下 addInitScript 不生效，JS 补丁形同虚设
+                        locale: this.bot.accountLocale.locale,
                         ...(configuredTimezone ? { timezoneId: configuredTimezone } : {}),
                         // Restore cookies
                         ...(session?.storageState ? { storageState: session.storageState } : {}),
@@ -223,6 +234,10 @@ class Browser {
                 })
                 context = injected as unknown as BrowserContext
             }
+
+            // 让后续 API 请求的 UA / Client Hints 与当前浏览器一致
+            this.rememberHttpHeaders(this.bot.isMobile, fingerprint)
+            this.syncHttpHeaders(this.bot.isMobile)
 
             // 默认无条件屏蔽 WebRTC：否则即使在代理下，ICE 仍可能暴露本机局域网 IP
             if (blockWebRTC || hasProxy) {
@@ -259,6 +274,90 @@ class Browser {
             await browser.close().catch(() => {})
             throw error
         }
+    }
+
+    /**
+     * 把指纹里的 Chrome/Edge 版本号对齐到真实内核版本。
+     * 生成器给的是"最新版本"，而 patchright 内置的 Chromium 往往更旧，
+     * 两者不一致会被指纹检测直接标成"改过 UA"。
+     */
+    private alignUserAgentVersion(
+        fingerprint: BrowserFingerprintWithHeaders,
+        version: string
+    ): BrowserFingerprintWithHeaders {
+        if (!version) return fingerprint
+
+        const nav = fingerprint.fingerprint.navigator as unknown as {
+            userAgent: string
+            appVersion: string
+            appCodeName: string
+            userAgentData?: { uaFullVersion?: string; fullVersionList?: { brand: string; version: string }[] }
+        }
+        const original = nav.userAgent
+        const patched = original
+            .replace(/Chrome\/[\d.]+/, `Chrome/${version}`)
+            .replace(/EdgA?\/[\d.]+/, match => `${match.split('/')[0]}/${version}`)
+        if (patched === original) return fingerprint
+
+        nav.userAgent = patched
+        nav.appVersion = patched.replace(`${nav.appCodeName}/`, '')
+
+        const major = version.split('.')[0] ?? version
+        const headers = fingerprint.headers as unknown as Record<string, string>
+        headers['user-agent'] = patched
+        if (headers['sec-ch-ua']) {
+            headers['sec-ch-ua'] = headers['sec-ch-ua'].replace(/v="\d+"/g, `v="${major}"`)
+        }
+        if (headers['sec-ch-ua-full-version-list']) {
+            headers['sec-ch-ua-full-version-list'] = headers['sec-ch-ua-full-version-list'].replace(
+                /v="[\d.]+"/g,
+                `v="${version}"`
+            )
+        }
+        if (nav.userAgentData) {
+            nav.userAgentData.uaFullVersion = version
+            nav.userAgentData.fullVersionList = (nav.userAgentData.fullVersionList ?? []).map(item => ({
+                brand: item.brand,
+                version
+            }))
+        }
+        this.bot.logger.debug(
+            this.bot.isMobile,
+            'BROWSER-FINGERPRINT',
+            `UA 版本已对齐真实内核 | ${major}`
+        )
+        return fingerprint
+    }
+
+    /**
+     * 把浏览器指纹里的 UA / Client Hints 头同步到 HTTP 客户端，
+     * 否则 impit 会用自带的 Chrome UA，与浏览器的 Edge 身份不一致。
+     */
+    private rememberHttpHeaders(isMobile: boolean, fingerprint: BrowserFingerprintWithHeaders): void {
+        const headers = fingerprint.headers as unknown as Record<string, string>
+        const picked: Record<string, string> = {}
+        for (const name of [
+            'user-agent',
+            'sec-ch-ua',
+            'sec-ch-ua-full-version-list',
+            'sec-ch-ua-mobile',
+            'sec-ch-ua-platform',
+            'sec-ch-ua-platform-version',
+            'sec-ch-ua-arch',
+            'sec-ch-ua-bitness',
+            'sec-ch-ua-model'
+        ]) {
+            const value = headers[name]
+            if (value) picked[name] = value
+        }
+        if (isMobile) this.httpHeadersByPlatform.mobile = picked
+        else this.httpHeadersByPlatform.desktop = picked
+    }
+
+    public syncHttpHeaders(isMobile: boolean = this.bot.isMobile): void {
+        const picked = isMobile ? this.httpHeadersByPlatform.mobile : this.httpHeadersByPlatform.desktop
+        if (!picked) return
+        this.bot.http?.setDefaultHeaders(picked)
     }
 
     async generateFingerprint(isMobile: boolean): Promise<BrowserFingerprintWithHeaders> {
