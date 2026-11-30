@@ -229,8 +229,10 @@ class Browser {
                     newContextOptions: {
                         permissions: [],
                         ignoreHTTPSErrors: ignoreCertificateErrors,
-                        // 语言走原生 context 参数：patchright 下 addInitScript 不生效，JS 补丁形同虚设
+                        // 语言与 UA 都走原生 context 参数：JS 补丁只作用于主框架，
+                        // iframe / Worker 会读回真实的 HeadlessChrome / Linux UA
                         locale: this.bot.accountLocale.locale,
+                        userAgent: fingerprint.fingerprint.navigator.userAgent,
                         ...(configuredTimezone ? { timezoneId: configuredTimezone } : {}),
                         // Restore cookies
                         ...(session?.storageState ? { storageState: session.storageState } : {}),
