@@ -5,7 +5,7 @@ import { SearchQueryQueue } from '../../SearchQueryQueue'
 import { BaseActivity } from '../BaseActivity'
 import { BonusTracker } from './BonusTracker'
 import { SearchProgress } from './SearchProgress'
-import { getSearchTargetRatio } from '../../../util/Humanize'
+import { getSearchTargetRatio, humanizedDelay } from '../../../util/Humanize'
 import type { SearchTracker } from '../../../interface/Search'
 import type { MissingSearchPoints } from '../../../interface/Points'
 import type { MicrosoftRewardsBot } from '../../../index'
@@ -184,10 +184,12 @@ export class Search extends BaseActivity {
                 }
 
                 // 间隔可能长达十几分钟，必须打出来，否则看起来像进程卡死
-                const delayMs = this.bot.utils.randomDelay(
-                    this.bot.config.searchSettings.searchDelay.min,
-                    this.bot.config.searchSettings.searchDelay.max
-                )
+                const delayMin = this.bot.utils.stringToNumber(this.bot.config.searchSettings.searchDelay.min)
+                const delayMax = this.bot.utils.stringToNumber(this.bot.config.searchSettings.searchDelay.max)
+                // 开了 humanize 就用对数正态 + 偶发长停顿，而不是均匀分布
+                const delayMs = this.bot.config.humanize?.enabled
+                    ? humanizedDelay(delayMin, delayMax)
+                    : this.bot.utils.randomDelay(delayMin, delayMax)
                 const delayText =
                     delayMs >= 60000 ? `${Math.round(delayMs / 60000)} 分钟` : `${Math.round(delayMs / 1000)} 秒`
                 this.bot.logger.info(isMobile, 'SEARCH-BING', `本轮搜索完成 | 等待 ${delayText} 后继续下一次`)

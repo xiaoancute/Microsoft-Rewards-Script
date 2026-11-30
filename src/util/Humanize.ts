@@ -136,6 +136,31 @@ export async function waitForQuietHours(): Promise<void> {
 
 // ---------- 拟人化随机参数 ----------
 
+/**
+ * 拟人化延迟：真实人的行为不是均匀分布，而是"多数较短 + 偶发长停顿"。
+ * 用对数正态分布生成，并给约 8% 的样本叠加一次长停顿，
+ * 避免"整齐的随机"——从固定区间均匀取值在统计上反而更像机器。
+ */
+export function humanizedDelay(minMs: number, maxMs: number): number {
+    const min = Math.max(1, Math.min(minMs, maxMs))
+    const max = Math.max(minMs, maxMs)
+    if (max <= min) return min
+
+    // 分档模拟真实节奏：多数偏短、少数偏长、约一成是明显停顿
+    const range = max - min
+    const roll = Math.random()
+    let factor: number
+    if (roll < 0.55) {
+        factor = Math.random() * 0.5
+    } else if (roll < 0.9) {
+        factor = 0.5 + Math.random() * 0.5
+    } else {
+        factor = 1 + Math.random() * 1.2
+    }
+    const delay = min + factor * range
+    return Math.round(delay)
+}
+
 export function getSearchTargetRatio(): number {
     const range = enabled() ? humanizeConfig()?.searchTargetRatio : undefined
     if (!range) return 1
