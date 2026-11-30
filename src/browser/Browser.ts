@@ -149,6 +149,9 @@ class Browser {
                 ...(proxyConfig && { proxy: proxyConfig }),
                 args: [
                     ...Browser.BROWSER_ARGS,
+                    // Worker 的 navigator.language 取自 --accept-lang（不是 --lang），
+                    // 不设的话 Worker 里永远是 en-US，与页面 zh-CN 矛盾
+                    `--accept-lang=${this.bot.accountLocale.acceptedLocales.join(',')}`,
                     ...sandboxArgs,
                     ...certArgs,
                     // 浏览器级 WebRTC 策略：两个参数必须同时给，实测只给 force 版本仍会产生候选
@@ -250,6 +253,29 @@ class Browser {
                     }
                 })
                 context = injected as unknown as BrowserContext
+            }
+
+            // 注入库不写 userAgentData.platformVersion，补上避免 CH 头与 JS 对象不一致
+            const uaPlatformVersion = (
+                fingerprint.fingerprint.navigator as unknown as { userAgentData?: { platformVersion?: string } }
+            ).userAgentData?.platformVersion
+            if (uaPlatformVersion) {
+                await context.addInitScript(version => {
+                    const nav = navigator as unknown as { userAgentData?: object }
+                    const data = nav.userAgentData
+                    // NavigatorUAData 是原型 getter，每次访问都新建实例，必须改原型
+                    const uaDataProto = data ? Object.getPrototypeOf(data) : undefined
+                    if (!uaDataProto) return
+                    try {
+                        Object.defineProperty(uaDataProto, 'platformVersion', {
+                            get: () => version,
+                            configurable: true,
+                            enumerable: true
+                        })
+                    } catch {
+                        // 不可配置时忽略
+                    }
+                }, uaPlatformVersion)
             }
 
             // 让后续 API 请求的 UA / Client Hints 与当前浏览器一致
