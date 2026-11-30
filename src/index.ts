@@ -755,7 +755,8 @@ export class MicrosoftRewardsBot {
                 await this.browser.func.closeBrowser(session.context, accountEmail)
             })
             // 桌面会话结束后把 HTTP 层的 UA / Client Hints 切回移动端身份
-            this.browserFactory.syncHttpHeaders(true)
+            // （测试里 browserFactory 是桩对象，可能没有该方法）
+            if (typeof this.browserFactory.syncHttpHeaders === 'function') this.browserFactory.syncHttpHeaders(true)
         }
 
         try {
