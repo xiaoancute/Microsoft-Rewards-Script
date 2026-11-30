@@ -9,6 +9,7 @@ import { formatBrowserProxyServer } from '../util/Proxy'
 import { UserAgentManager } from './UserAgent'
 import { URLs } from '../constants/urls'
 import {
+    findBundledChromium,
     getEffectiveHeadless,
     isTermuxRuntime,
     nativePlatform,
@@ -63,7 +64,12 @@ class Browser {
         const executablePath = requireTermuxBrowserExecutable(headless)
         // 真实 Edge 依赖系统安装；linux（docker）/Termux 环境通常没有，回退内置补丁版 Chromium
         const useRealEdge = channel === 'msedge' && !executablePath && process.platform !== 'linux'
-        const { chromium } = await import('patchright')
+        // patchright 的 InitScript 走 Route 注入，实测不生效；要伪装 navigator.platform
+        // 等 JS 层指纹必须换 playwright 驱动
+        const engine = this.bot.config.browserEngine ?? 'patchright'
+        const engineModule = await import(engine === 'playwright' ? 'playwright' : 'patchright')
+        const chromium = (engineModule as unknown as typeof import('patchright')).chromium
+        const engineExecutablePath = engine === 'playwright' ? findBundledChromium() : undefined
 
         const hasProxy = Boolean(account.proxy.url)
         const ignoreCertificateErrors = hasProxy && this.bot.config.proxy.ignoreCertificateErrors
@@ -136,6 +142,7 @@ class Browser {
                 headless,
                 ...(useRealEdge && { channel: 'msedge' as const }),
                 ...(executablePath && { executablePath }),
+                ...(engineExecutablePath && !executablePath && { executablePath: engineExecutablePath }),
                 ...(proxyConfig && { proxy: proxyConfig }),
                 args: [
                     ...Browser.BROWSER_ARGS,

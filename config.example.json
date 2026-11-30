@@ -1,6 +1,7 @@
 {
     "sessionPath": "sessions",
     "browserChannel": "chromium",
+    "browserEngine": "patchright",
     "fingerprint": {
         "timezone": "",
         "desktopOs": "auto",

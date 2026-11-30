@@ -1,9 +1,18 @@
 export type BrowserChannel = 'chromium' | 'msedge'
 
+/**
+ * 浏览器驱动：
+ * - patchright：上游默认，隐藏自动化痕迹，但它的 InitScript 走 Route 注入，
+ *   实际不生效，无法伪装 navigator.platform 等 JS 层指纹
+ * - playwright：InitScript 正常执行，可以伪装成 Windows 等其它系统
+ */
+export type BrowserEngine = 'patchright' | 'playwright'
+
 export interface Config {
     sessionPath: string
     headless: boolean
     browserChannel?: BrowserChannel
+    browserEngine?: BrowserEngine
     fingerprint?: ConfigFingerprint
     clusters: number
     errorDiagnostics: boolean

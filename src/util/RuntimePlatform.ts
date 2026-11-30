@@ -92,6 +92,31 @@ export function resolveBrowserExecutablePath(headless: boolean): string | undefi
     return termuxBrowserCandidates(prefix, headless).map(existingFile).find(Boolean)
 }
 
+/**
+ * 在 ~/.cache/ms-playwright 下找已下载的 Chromium，
+ * 供 playwright 驱动（patchright 安装的浏览器可以直接复用）使用。
+ */
+export function findBundledChromium(home = process.env.HOME ?? ''): string | undefined {
+    if (!home) return undefined
+    const base = path.join(home, '.cache', 'ms-playwright')
+    try {
+        const entries = fs
+            .readdirSync(base)
+            .filter(name => name.startsWith('chromium-'))
+            .sort()
+            .reverse()
+        for (const entry of entries) {
+            for (const rel of ['chrome-linux64/chrome', 'chrome-linux/chrome', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium']) {
+                const full = path.join(base, entry, rel)
+                if (existingFile(full)) return full
+            }
+        }
+    } catch {
+        // 目录不存在时忽略
+    }
+    return undefined
+}
+
 export function requireTermuxBrowserExecutable(headless: boolean): string | undefined {
     const executablePath = resolveBrowserExecutablePath(headless)
     if (isTermuxRuntime && !executablePath) {
