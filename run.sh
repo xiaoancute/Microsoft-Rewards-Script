@@ -2,6 +2,7 @@
 # Microsoft Rewards Script - 一键运行
 # 用法:
 #   ./run.sh                     自检 + 自动装依赖/编译 + 启动
+#   ./run.sh setup               配置向导（账号/区域/兴趣/节奏），不用手改文件
 #   ./run.sh check               只做自检，不启动
 #   ./run.sh build               强制重新编译
 #   ./run.sh clear list          查看已保存的登录 session
@@ -52,10 +53,61 @@ do_build() {
     ok "编译完成"
 }
 
+do_setup() {
+    NODE_BIN="$(find_node)" || die "配置向导需要 Node >= 24"
+    export PATH="$(dirname "$NODE_BIN"):$PATH"
+    [ -f .env ] || cp env.example .env
+
+    info "配置向导（回车使用括号里的默认值）"
+
+    local cur_email
+    cur_email="$(grep -m1 '^ACCOUNT_1_EMAIL=' .env 2>/dev/null | cut -d= -f2-)"
+    printf '账号邮箱 [%s]: ' "${cur_email:-未设置}"
+    local email; read -r email
+    email="${email:-$cur_email}"
+    while [ -z "$email" ] || [ "$email" = "email@example.com" ]; do
+        printf '邮箱不能为空: '; read -r email
+    done
+
+    printf '账号密码（输入不显示；留空表示保持原值）: '
+    local pass; read -rs pass; echo
+    printf '代理 URL（可留空，例如 http://127.0.0.1:7890）: '
+    local proxy; read -r proxy
+
+    printf '区域  1) 中国（默认）  2) 海外  [1]: '
+    local geo_choice; read -r geo_choice
+    case "${geo_choice:-1}" in
+        2) GEO=US; LANG_CODE=en-US ;;
+        *) GEO=CN; LANG_CODE=zh-CN ;;
+    esac
+
+    printf '兴趣主题（逗号分隔；可选：数码 摄影 生活 出行 游戏 理财 汽车 健身 影视 编程）
+[数码,摄影,生活]: '
+    local topics; read -r topics
+    topics="${topics:-数码,摄影,生活}"
+
+    printf '搜索节奏  1) 稳妥 6-12 分钟（默认）  2) 快 2-4 分钟  3) 慢 10-20 分钟  [1]: '
+    local pace; read -r pace
+    case "${pace:-1}" in
+        2) DELAY=2-4 ;;
+        3) DELAY=10-20 ;;
+        *) DELAY=6-12 ;;
+    esac
+
+    printf '%s\n%s\n%s\n1\n' "$email" "$pass" "$proxy" | node ./scripts/main/setupEnv.js || die "写入 .env 失败"
+    node ./scripts/main/setupConfig.js --geo "$GEO" --lang "$LANG_CODE" --delay "$DELAY" --topics "$topics" \
+        || die "写入 config.json 失败"
+    ok "配置完成"
+}
+
 MODE="${1:-}"
 case "$MODE" in
     -h|--help|help)
         sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+        exit 0
+        ;;
+    setup)
+        do_setup
         exit 0
         ;;
     build)
@@ -80,6 +132,14 @@ ok "Node $(node -v)  ($NODE_BIN)"
 
 [ -f .env ] || { warn ".env 不存在，已从 env.example 复制，请填账号"; cp env.example .env; }
 [ -f config.json ] || { warn "config.json 不存在，已从 config.example.json 复制"; cp config.example.json config.json; }
+
+if grep -Eq '^ACCOUNT_[0-9]+_EMAIL=email@example\.com' .env 2>/dev/null \
+    || ! grep -Eq '^ACCOUNT_[0-9]+_EMAIL=.+@' .env 2>/dev/null \
+    || grep -Eq '^ACCOUNT_[0-9]+_PASSWORD=$' .env 2>/dev/null; then
+    warn "还没有可用的账号配置，先走一遍配置向导"
+    do_setup
+    echo
+fi
 
 ACCOUNTS="$(awk '
     /^[[:space:]]*#/ { next }
