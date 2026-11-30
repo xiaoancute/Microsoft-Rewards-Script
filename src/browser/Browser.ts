@@ -4,6 +4,7 @@ import { BrowserFingerprintWithHeaders, FingerprintGenerator } from 'fingerprint
 
 import type { MicrosoftRewardsBot } from '../index'
 import { loadSession, saveFingerprint } from '../util/SessionStore'
+import { alignUserAgentVersion } from '../util/Fingerprint'
 import { fingerprintMatchesLocale } from '../util/Locale'
 import { formatBrowserProxyServer } from '../util/Proxy'
 import { UserAgentManager } from './UserAgent'
@@ -148,8 +149,13 @@ class Browser {
                     ...Browser.BROWSER_ARGS,
                     ...sandboxArgs,
                     ...certArgs,
-                    // 浏览器级 WebRTC 策略：禁用非代理 UDP，避免暴露本机局域网 IP
-                    ...(blockWebRTC ? ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp'] : [])
+                    // 浏览器级 WebRTC 策略：两个参数必须同时给，实测只给 force 版本仍会产生候选
+                    ...(blockWebRTC
+                        ? [
+                              '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+                              '--webrtc-ip-handling-policy=disable_non_proxied_udp'
+                          ]
+                        : [])
                 ]
             })
         } catch (error) {
@@ -213,7 +219,7 @@ class Browser {
                 fingerprint =
                     (reuseFingerprint && savedFingerprint) || (await this.generateFingerprint(this.bot.isMobile))
                 // UA 里的版本号必须与实际内核一致，否则指纹站会判定"浏览器版本不同"
-                fingerprint = this.alignUserAgentVersion(fingerprint, browser.version())
+                fingerprint = alignUserAgentVersion(fingerprint, browser.version())
 
                 const screen = fingerprint.fingerprint.screen
 
@@ -281,59 +287,6 @@ class Browser {
             await browser.close().catch(() => {})
             throw error
         }
-    }
-
-    /**
-     * 把指纹里的 Chrome/Edge 版本号对齐到真实内核版本。
-     * 生成器给的是"最新版本"，而 patchright 内置的 Chromium 往往更旧，
-     * 两者不一致会被指纹检测直接标成"改过 UA"。
-     */
-    private alignUserAgentVersion(
-        fingerprint: BrowserFingerprintWithHeaders,
-        version: string
-    ): BrowserFingerprintWithHeaders {
-        if (!version) return fingerprint
-
-        const nav = fingerprint.fingerprint.navigator as unknown as {
-            userAgent: string
-            appVersion: string
-            appCodeName: string
-            userAgentData?: { uaFullVersion?: string; fullVersionList?: { brand: string; version: string }[] }
-        }
-        const original = nav.userAgent
-        const patched = original
-            .replace(/Chrome\/[\d.]+/, `Chrome/${version}`)
-            .replace(/EdgA?\/[\d.]+/, match => `${match.split('/')[0]}/${version}`)
-        if (patched === original) return fingerprint
-
-        nav.userAgent = patched
-        nav.appVersion = patched.replace(`${nav.appCodeName}/`, '')
-
-        const major = version.split('.')[0] ?? version
-        const headers = fingerprint.headers as unknown as Record<string, string>
-        headers['user-agent'] = patched
-        if (headers['sec-ch-ua']) {
-            headers['sec-ch-ua'] = headers['sec-ch-ua'].replace(/v="\d+"/g, `v="${major}"`)
-        }
-        if (headers['sec-ch-ua-full-version-list']) {
-            headers['sec-ch-ua-full-version-list'] = headers['sec-ch-ua-full-version-list'].replace(
-                /v="[\d.]+"/g,
-                `v="${version}"`
-            )
-        }
-        if (nav.userAgentData) {
-            nav.userAgentData.uaFullVersion = version
-            nav.userAgentData.fullVersionList = (nav.userAgentData.fullVersionList ?? []).map(item => ({
-                brand: item.brand,
-                version
-            }))
-        }
-        this.bot.logger.debug(
-            this.bot.isMobile,
-            'BROWSER-FINGERPRINT',
-            `UA 版本已对齐真实内核 | ${major}`
-        )
-        return fingerprint
     }
 
     /**
