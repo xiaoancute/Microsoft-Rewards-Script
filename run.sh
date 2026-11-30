@@ -61,24 +61,12 @@ do_setup() {
 
     info "配置向导（回车使用括号里的默认值）"
 
-    local cur_email
-    cur_email="$(grep -m1 '^ACCOUNT_1_EMAIL=' .env 2>/dev/null | cut -d= -f2-)"
-    printf '账号邮箱 [%s]: ' "${cur_email:-未设置}"
-    local email; read -r email
-    email="${email:-$cur_email}"
-    while [ -z "$email" ] || [ "$email" = "email@example.com" ]; do
-        printf '邮箱不能为空: '; read -r email
-    done
-
-    printf '登录方式  1) 浏览器登录（推荐，支持通行密钥/扫码/二次验证）  2) 密码  [1]: '
-    local login_mode; read -r login_mode
-    local pass=""
-    if [ "${login_mode:-1}" = "2" ]; then
-        printf '账号密码（输入不显示；留空表示保持原值）: '
-        read -rs pass; echo
-    fi
-    printf '代理 URL（可留空，例如 http://127.0.0.1:7890）: '
-    local proxy; read -r proxy
+    local existing
+    existing="$(grep -cE '^ACCOUNT_[0-9]+_EMAIL=.+@' .env 2>/dev/null || true)"
+    printf '要配置几个账号（每个账号独立指纹与 profile） [%s]: ' "${existing:-1}"
+    local count; read -r count
+    count="${count:-${existing:-1}}"
+    case "$count" in ''|*[!0-9]*) count=1 ;; esac
 
     printf '区域  1) 中国（默认）  2) 海外  [1]: '
     local geo_choice; read -r geo_choice
@@ -87,8 +75,38 @@ do_setup() {
         *) GEO=CN; LANG_CODE=zh-CN ;;
     esac
 
-    printf '兴趣主题（逗号分隔；可选：数码 摄影 生活 出行 游戏 理财 汽车 健身 影视 编程）
-[数码,摄影,生活]: '
+    printf '登录方式  1) 浏览器登录（推荐，支持通行密钥/扫码/二次验证）  2) 密码  [1]: '
+    local login_mode; read -r login_mode
+    LOGIN_MODE="${login_mode:-1}"
+
+    local emails=()
+    local i email pass proxy cur
+    for ((i=1; i<=count; i++)); do
+        echo
+        info "账号 $i"
+        cur="$(grep -m1 "^ACCOUNT_${i}_EMAIL=" .env 2>/dev/null | cut -d= -f2-)"
+        printf '  邮箱 [%s]: ' "${cur:-未设置}"
+        read -r email
+        email="${email:-$cur}"
+        while [ -z "$email" ] || [ "$email" = "email@example.com" ]; do
+            printf '  邮箱不能为空: '; read -r email
+        done
+
+        pass=""
+        if [ "$LOGIN_MODE" = "2" ]; then
+            printf '  密码（输入不显示；留空表示保持原值）: '
+            read -rs pass; echo
+        fi
+
+        printf '  代理 URL（可留空，例如 http://127.0.0.1:7890）: '
+        read -r proxy
+
+        printf '%s\n%s\n%s\n%d\n' "$email" "$pass" "$proxy" "$i" | node ./scripts/main/setupEnv.js || die "写入 .env 失败"
+        emails+=("$email")
+    done
+
+    echo
+    printf '兴趣主题（逗号分隔；可选：数码 摄影 生活 出行 游戏 理财 汽车 健身 影视 编程）\n[数码,摄影,生活]: '
     local topics; read -r topics
     topics="${topics:-数码,摄影,生活}"
 
@@ -100,15 +118,17 @@ do_setup() {
         *) DELAY=6-12 ;;
     esac
 
-    printf '%s\n%s\n%s\n1\n' "$email" "$pass" "$proxy" | node ./scripts/main/setupEnv.js || die "写入 .env 失败"
-    LOGIN_MODE="${login_mode:-1}"
     node ./scripts/main/setupConfig.js --geo "$GEO" --lang "$LANG_CODE" --delay "$DELAY" --topics "$topics" \
         || die "写入 config.json 失败"
-    ok "配置完成"
-    if [ "${LOGIN_MODE:-1}" = "1" ]; then
+    ok "配置完成（${count} 个账号）"
+
+    if [ "$LOGIN_MODE" = "1" ]; then
         echo
-        info "接下来会打开浏览器，请手动登录（回车退出登录窗口）"
-        node ./scripts/main/profileLogin.js --email="$email" || warn "登录窗口没能打开，可以稍后单独执行 ./run.sh login"
+        info "接下来逐个打开浏览器登录，每个账号登录完成后回车"
+        local e
+        for e in "${emails[@]}"; do
+            node ./scripts/main/profileLogin.js --email="$e" || warn "$e 的登录窗口没能打开，可稍后执行 ./run.sh login"
+        done
     fi
 }
 
