@@ -72,17 +72,42 @@ for (const account of targets) {
     console.log('[*] 登录成功、能看到 Rewards 面板后，回到终端按回车保存并退出')
     await rl.question('').catch(() => undefined)
 
-    // 用 cookie 判断是否真的登录成功，而不是只看 profile 目录存在
-    const cookies = await handle.context.cookies('https://rewards.bing.com').catch(() => [])
-    const loggedIn = cookies.some(cookie => cookie.name === 'RPSSecAuth' || cookie.name === '_C_Auth')
+    // 判断是否真的登录：cookie 特征 + 页面是否仍是"未登录"状态
+    const cookies = await handle.context.cookies().catch(() => [])
+    const authCookie = cookies.find(cookie => /RPSSecAuth|_C_Auth|CKTG|sso|ticket/i.test(cookie.name))
+
+    const checkPage = await handle.context.newPage()
+    await checkPage.goto(LOGIN_URL, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {})
+    const pageState = await checkPage
+        .evaluate(() => {
+            const text = (document.body?.innerText ?? '').slice(0, 800)
+            return {
+                url: location.href,
+                hasSignInCta: /登录|Sign in/i.test(text)
+            }
+        })
+        .catch(() => ({ url: '', hasSignInCta: true }))
+
+    const loggedIn = Boolean(authCookie) || (!pageState.hasSignInCta && !/\/about/.test(pageState.url))
     const marker = path.join(projectRoot, config.sessionPath, 'profiles', account.email, '.logged-in')
-    if (loggedIn) {
+
+    console.log(
+        `[*] 检测结果：cookie=${cookies.length} 个${authCookie ? `（命中 ${authCookie.name}）` : '（无登录 Cookie）'} | 页面=${pageState.url || '未知'} | 登录按钮=${pageState.hasSignInCta ? '有' : '无'}`
+    )
+
+    let confirmed = loggedIn
+    if (!loggedIn) {
+        const answer = await rl.question(`[?] 没检测到登录态，仍然把 ${account.email} 标记为已登录吗？(y/N) `).catch(() => 'n')
+        confirmed = /^y/i.test(answer.trim())
+    }
+
+    if (confirmed) {
         fs.mkdirSync(path.dirname(marker), { recursive: true })
         fs.writeFileSync(marker, new Date().toISOString() + '\n')
-        console.log(`[+] ${account.email} 已登录，状态已保存在 profile 中`)
+        console.log(`[+] ${account.email} 已标记为登录，状态保存在 profile 中`)
     } else {
-        console.log(`[!] ${account.email} 没有检测到登录 Cookie，本次标记为未登录`)
         fs.rmSync(marker, { force: true })
+        console.log(`[!] ${account.email} 未登录，稍后可用 ./run.sh login 重试`)
     }
 
     await handle.close()
