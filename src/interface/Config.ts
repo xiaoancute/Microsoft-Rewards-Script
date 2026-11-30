@@ -55,6 +55,8 @@ export interface HumanizeConfig {
     quietHours?: QuietHoursRule[]
     searchTargetRatio?: HumanizeRange
     readToEarnArticles?: HumanizeRange
+    /** 启动抖动（分钟）：开机就运行时先随机等一会儿，避免每次都在开机瞬间开跑 */
+    startupJitter?: HumanizeRange
 }
 
 export interface HumanizeRange {

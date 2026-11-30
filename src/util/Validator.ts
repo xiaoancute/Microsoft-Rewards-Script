@@ -66,7 +66,8 @@ const HumanizeSchema = z.object({
     skipWhenCompletedToday: z.boolean().optional(),
     quietHours: z.array(QuietHoursRuleSchema).optional(),
     searchTargetRatio: HumanizeRangeSchema.optional(),
-    readToEarnArticles: HumanizeRangeSchema.optional()
+    readToEarnArticles: HumanizeRangeSchema.optional(),
+    startupJitter: HumanizeRangeSchema.optional()
 })
 
 const AccountLanguageSchema = z

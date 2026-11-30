@@ -18,7 +18,13 @@ import { closeSessionStore, loadResolvedRegion, saveResolvedRegion } from './uti
 import { checkNodeVersion } from './util/Validator'
 import { normalizeCountry, resolveAccountLocale } from './util/Locale'
 import type { AccountLocale } from './util/Locale'
-import { configureHumanize, shouldSkipRunToday, waitForQuietHours, markRunSucceeded } from './util/Humanize'
+import {
+    applyStartupJitter,
+    configureHumanize,
+    shouldSkipRunToday,
+    waitForQuietHours,
+    markRunSucceeded
+} from './util/Humanize'
 
 import { Login } from './browser/auth/Login'
 import Activities from './functions/Activities'
@@ -271,6 +277,7 @@ export class MicrosoftRewardsBot {
         const runStartTime = Date.now()
 
         configureHumanize(this)
+        await applyStartupJitter()
 
         this.logger.info(
             'main',

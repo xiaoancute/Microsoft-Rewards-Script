@@ -104,6 +104,25 @@ function formatClock(date: Date): string {
     return `${hours}:${minutes}`
 }
 
+/**
+ * 启动抖动：开机/启动后先随机等待一段时间再开始，
+ * 避免每天的任务都集中在同一个时刻。
+ */
+export async function applyStartupJitter(): Promise<void> {
+    if (!enabled()) return
+    const range = humanizeConfig()?.startupJitter
+    if (!range) return
+
+    const min = Math.max(0, Math.min(range.min, range.max))
+    const max = Math.max(range.min, range.max)
+    if (max <= 0) return
+
+    const minutes = min + Math.random() * (max - min)
+    const ms = Math.round(minutes * 60_000)
+    bot?.logger.info('main', 'HUMANIZE', `启动抖动 | 随机等待 ${(ms / 60_000).toFixed(1)} 分钟后开始`)
+    await new Promise<void>(resolve => setTimeout(resolve, ms))
+}
+
 export async function waitForQuietHours(): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt++) {
         const waitMs = quietWaitMs()
