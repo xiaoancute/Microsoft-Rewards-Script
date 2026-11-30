@@ -3,6 +3,7 @@
 # 用法:
 #   ./run.sh                     自检 + 自动装依赖/编译 + 启动
 #   ./run.sh setup               配置向导（账号/区域/兴趣/节奏），不用手改文件
+#   ./run.sh login               打开浏览器手动登录（支持通行密钥/扫码/二次验证）
 #   ./run.sh check               只做自检，不启动
 #   ./run.sh build               强制重新编译
 #   ./run.sh clear list          查看已保存的登录 session
@@ -69,8 +70,13 @@ do_setup() {
         printf '邮箱不能为空: '; read -r email
     done
 
-    printf '账号密码（输入不显示；留空表示保持原值）: '
-    local pass; read -rs pass; echo
+    printf '登录方式  1) 浏览器登录（推荐，支持通行密钥/扫码/二次验证）  2) 密码  [1]: '
+    local login_mode; read -r login_mode
+    local pass=""
+    if [ "${login_mode:-1}" = "2" ]; then
+        printf '账号密码（输入不显示；留空表示保持原值）: '
+        read -rs pass; echo
+    fi
     printf '代理 URL（可留空，例如 http://127.0.0.1:7890）: '
     local proxy; read -r proxy
 
@@ -95,9 +101,15 @@ do_setup() {
     esac
 
     printf '%s\n%s\n%s\n1\n' "$email" "$pass" "$proxy" | node ./scripts/main/setupEnv.js || die "写入 .env 失败"
+    LOGIN_MODE="${login_mode:-1}"
     node ./scripts/main/setupConfig.js --geo "$GEO" --lang "$LANG_CODE" --delay "$DELAY" --topics "$topics" \
         || die "写入 config.json 失败"
     ok "配置完成"
+    if [ "${LOGIN_MODE:-1}" = "1" ]; then
+        echo
+        info "接下来会打开浏览器，请手动登录（回车退出登录窗口）"
+        node ./scripts/main/profileLogin.js --email="$email" || warn "登录窗口没能打开，可以稍后单独执行 ./run.sh login"
+    fi
 }
 
 MODE="${1:-}"
@@ -109,6 +121,13 @@ case "$MODE" in
     setup)
         do_setup
         exit 0
+        ;;
+    login)
+        NODE_BIN="$(find_node)" || die "需要 Node >= 24"
+        export PATH="$(dirname "$NODE_BIN"):$PATH"
+        [ -f .env ] || die "还没有 .env，先跑 ./run.sh setup"
+        shift || true
+        exec node ./scripts/main/profileLogin.js "$@"
         ;;
     build)
         NODE_BIN="$(find_node)" && export PATH="$(dirname "$NODE_BIN"):$PATH"
@@ -133,10 +152,11 @@ ok "Node $(node -v)  ($NODE_BIN)"
 [ -f .env ] || { warn ".env 不存在，已从 env.example 复制，请填账号"; cp env.example .env; }
 [ -f config.json ] || { warn "config.json 不存在，已从 config.example.json 复制"; cp config.example.json config.json; }
 
-if grep -Eq '^ACCOUNT_[0-9]+_EMAIL=email@example\.com' .env 2>/dev/null \
-    || ! grep -Eq '^ACCOUNT_[0-9]+_EMAIL=.+@' .env 2>/dev/null \
-    || grep -Eq '^ACCOUNT_[0-9]+_PASSWORD=$' .env 2>/dev/null; then
-    warn "还没有可用的账号配置，先走一遍配置向导"
+ACC1_EMAIL="$(grep -m1 '^ACCOUNT_1_EMAIL=' .env 2>/dev/null | cut -d= -f2-)"
+ACC1_PASS="$(grep -m1 '^ACCOUNT_1_PASSWORD=' .env 2>/dev/null | cut -d= -f2-)"
+if [ -z "$ACC1_EMAIL" ] || [ "$ACC1_EMAIL" = "email@example.com" ] \
+    || { [ -z "$ACC1_PASS" ] && [ ! -d "sessions/profiles/$ACC1_EMAIL/desktop" ]; }; then
+    warn "还没有可用的登录配置，先走一遍配置向导"
     do_setup
     echo
 fi
