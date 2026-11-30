@@ -208,6 +208,27 @@ export const ConfigSchema = z.object({
     }),
     consoleLogFilter: LogFilterSchema,
     webhook: WebhookSchema,
+    fingerprint: z
+        .object({
+            timezone: z
+                .string()
+                .default('')
+                .refine(
+                    value => {
+                        if (!value) return true
+                        try {
+                            new Intl.DateTimeFormat('en-US', { timeZone: value })
+                            return true
+                        } catch {
+                            return false
+                        }
+                    },
+                    { message: 'fingerprint.timezone 必须是合法的 IANA 时区名，例如 Asia/Shanghai' }
+                ),
+            desktopOs: z.enum(['auto', 'windows', 'macos', 'linux']).default('auto'),
+            blockWebRTC: z.boolean().default(true)
+        })
+        .default({ timezone: '', desktopOs: 'auto', blockWebRTC: true }),
     humanize: HumanizeSchema.optional()
 })
 
@@ -298,6 +319,7 @@ const defaultConfig: Config = {
     sessionPath: 'sessions',
     headless: true,
     browserChannel: 'chromium',
+    fingerprint: { timezone: '', desktopOs: 'auto', blockWebRTC: true },
     clusters: 1,
     errorDiagnostics: true,
     ensureStreakProtection: true,

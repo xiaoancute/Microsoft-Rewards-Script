@@ -4,6 +4,7 @@ export interface Config {
     sessionPath: string
     headless: boolean
     browserChannel?: BrowserChannel
+    fingerprint?: ConfigFingerprint
     clusters: number
     errorDiagnostics: boolean
     ensureStreakProtection: boolean
@@ -23,6 +24,17 @@ export interface Config {
     consoleLogFilter: LogFilter
     webhook: ConfigWebhook
     humanize?: HumanizeConfig
+}
+
+export type FingerprintDesktopOs = 'auto' | 'windows' | 'macos' | 'linux'
+
+export interface ConfigFingerprint {
+    /** IANA 时区名，例如 Asia/Shanghai；留空则跟随系统时区 */
+    timezone?: string
+    /** 桌面端指纹的操作系统；auto 表示跟随宿主系统 */
+    desktopOs?: FingerprintDesktopOs
+    /** 是否无条件屏蔽 WebRTC（默认 true，避免泄漏本机局域网 IP） */
+    blockWebRTC?: boolean
 }
 
 export interface HumanizeConfig {

@@ -311,6 +311,9 @@ docker compose restart          # 重启（不重建）
 | `accountDelay.min` / `.max` | 下一账户开始前的延迟                                                                                                                                                                                                      | `1min` - `3min` | `CONFIG_ACCOUNT_DELAY_MIN` / `_MAX`   |
 | `searchOnBingLocalQueries`  | ExploreOnBing 活动使用本地词库                                                                                                                                                                                            | `false`         | `CONFIG_SEARCH_ON_BING_LOCAL`         |
 | `globalTimeout`             | 所有操作的超时时间                                                                                                                                                                                                        | `30sec`         | `CONFIG_GLOBAL_TIMEOUT`               |
+| `fingerprint.timezone`      | 浏览器时区（IANA 名，如 `Asia/Shanghai`）；留空则跟随系统。用于让时区与账号区域一致                                                                                                                                       | `""`（跟随系统） | `CONFIG_FINGERPRINT_TIMEZONE`         |
+| `fingerprint.desktopOs`     | 桌面端指纹的操作系统：`auto` 跟随宿主，或强制 `windows` / `macos` / `linux`；用于和账号历史设备保持一致                                                                                                                    | `auto`          | `CONFIG_FINGERPRINT_DESKTOP_OS`       |
+| `fingerprint.blockWebRTC`   | 是否无条件屏蔽 WebRTC（避免 ICE 泄漏本机局域网 IP）；关闭则仅在配置代理时屏蔽                                                                                                                                              | `true`          | `CONFIG_FINGERPRINT_BLOCK_WEBRTC`     |
 
 </details>
 

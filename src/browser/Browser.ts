@@ -66,6 +66,9 @@ class Browser {
 
         const hasProxy = Boolean(account.proxy.url)
         const ignoreCertificateErrors = hasProxy && this.bot.config.proxy.ignoreCertificateErrors
+        // 以下两项可在 config.json 的 fingerprint 段覆盖：时区默认跟随系统，WebRTC 默认屏蔽
+        const configuredTimezone = this.bot.config.fingerprint?.timezone?.trim() ?? ''
+        const blockWebRTC = this.bot.config.fingerprint?.blockWebRTC ?? true
 
         let browser: PatchrightBrowser
         try {
@@ -204,6 +207,7 @@ class Browser {
                     newContextOptions: {
                         permissions: [],
                         ignoreHTTPSErrors: ignoreCertificateErrors,
+                        ...(configuredTimezone ? { timezoneId: configuredTimezone } : {}),
                         // Restore cookies
                         ...(session?.storageState ? { storageState: session.storageState } : {}),
                         ...(this.bot.isMobile
@@ -220,7 +224,8 @@ class Browser {
                 context = injected as unknown as BrowserContext
             }
 
-            if (hasProxy) {
+            // 默认无条件屏蔽 WebRTC：否则即使在代理下，ICE 仍可能暴露本机局域网 IP
+            if (blockWebRTC || hasProxy) {
                 await context.addInitScript(() => {
                     // @ts-expect-error Chromium-specific runtime globals
                     delete window.RTCPeerConnection
@@ -245,7 +250,7 @@ class Browser {
             this.bot.logger.info(
                 this.bot.isMobile,
                 'BROWSER',
-                `已创建上下文 | locale=${this.bot.accountLocale.locale} | Accept-Language="${this.bot.accountLocale.acceptLanguage}" | User-Agent: "${fingerprint.fingerprint.navigator.userAgent}"`
+                `已创建上下文 | locale=${this.bot.accountLocale.locale} | Accept-Language="${this.bot.accountLocale.acceptLanguage}" | tz=${configuredTimezone || 'system'} | webrtc=${blockWebRTC ? 'blocked' : 'allowed'} | User-Agent: "${fingerprint.fingerprint.navigator.userAgent}"`
             )
             this.bot.logger.debug(this.bot.isMobile, 'BROWSER-FINGERPRINT', JSON.stringify(fingerprint))
 
@@ -259,10 +264,13 @@ class Browser {
     async generateFingerprint(isMobile: boolean): Promise<BrowserFingerprintWithHeaders> {
         const hostOs: 'windows' | 'macos' | 'linux' =
             nativePlatform === 'darwin' ? 'macos' : nativePlatform === 'win32' ? 'windows' : 'linux'
+        // fingerprint.desktopOs=auto 时跟随宿主；指定则强制，用于和账号历史设备保持一致
+        const configuredOs = this.bot.config.fingerprint?.desktopOs
+        const desktopOs = configuredOs && configuredOs !== 'auto' ? configuredOs : hostOs
 
         const fingerPrintData = this.fingerprintGenerator.getFingerprint({
             devices: isMobile ? ['mobile'] : ['desktop'],
-            operatingSystems: isMobile ? ['android'] : [hostOs],
+            operatingSystems: isMobile ? ['android'] : [desktopOs],
             browsers: [{ name: 'edge' }],
             locales: this.bot.accountLocale.acceptedLocales
         })

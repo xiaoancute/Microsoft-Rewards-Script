@@ -1,6 +1,11 @@
 {
     "sessionPath": "sessions",
     "browserChannel": "chromium",
+    "fingerprint": {
+        "timezone": "",
+        "desktopOs": "auto",
+        "blockWebRTC": true
+    },
     "headless": false,
     "clusters": 1,
     "errorDiagnostics": false,
