@@ -227,9 +227,10 @@ export const ConfigSchema = z.object({
                     { message: 'fingerprint.timezone 必须是合法的 IANA 时区名，例如 Asia/Shanghai' }
                 ),
             desktopOs: z.enum(['auto', 'windows', 'macos', 'linux']).default('auto'),
-            blockWebRTC: z.boolean().default(true)
+            blockWebRTC: z.boolean().default(true),
+            browser: z.enum(['chrome', 'edge']).default('edge')
         })
-        .default({ timezone: '', desktopOs: 'auto', blockWebRTC: true }),
+        .default({ timezone: '', desktopOs: 'auto', blockWebRTC: true, browser: 'edge' }),
     humanize: HumanizeSchema.optional()
 })
 
@@ -321,7 +322,7 @@ const defaultConfig: Config = {
     headless: true,
     browserChannel: 'chromium',
     browserEngine: 'patchright',
-    fingerprint: { timezone: '', desktopOs: 'auto', blockWebRTC: true },
+    fingerprint: { timezone: '', desktopOs: 'auto', blockWebRTC: true, browser: 'edge' },
     clusters: 1,
     errorDiagnostics: true,
     ensureStreakProtection: true,

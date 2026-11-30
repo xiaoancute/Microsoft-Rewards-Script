@@ -334,7 +334,7 @@ class Browser {
         const fingerPrintData = this.fingerprintGenerator.getFingerprint({
             devices: isMobile ? ['mobile'] : ['desktop'],
             operatingSystems: isMobile ? ['android'] : [desktopOs],
-            browsers: [{ name: 'edge' }],
+            browsers: [{ name: this.bot.config.fingerprint?.browser ?? 'edge' }],
             locales: this.bot.accountLocale.acceptedLocales
         })
 

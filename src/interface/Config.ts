@@ -36,6 +36,7 @@ export interface Config {
 }
 
 export type FingerprintDesktopOs = 'auto' | 'windows' | 'macos' | 'linux'
+export type FingerprintBrowser = 'chrome' | 'edge'
 
 export interface ConfigFingerprint {
     /** IANA 时区名，例如 Asia/Shanghai；留空则跟随系统时区 */
@@ -44,6 +45,8 @@ export interface ConfigFingerprint {
     desktopOs?: FingerprintDesktopOs
     /** 是否无条件屏蔽 WebRTC（默认 true，避免泄漏本机局域网 IP） */
     blockWebRTC?: boolean
+    /** 声称的浏览器品牌：chrome 与实际内核一致，edge 会引入"声称 Edge、实为 Chromium"的矛盾 */
+    browser?: FingerprintBrowser
 }
 
 export interface HumanizeConfig {
