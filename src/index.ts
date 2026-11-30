@@ -60,6 +60,7 @@ interface AccountRunResult {
     initialPoints: number
     collectedPoints: number
     skippedForBotWarning?: boolean
+    error?: string
 }
 
 const executionContext = new AsyncLocalStorage<ExecutionContext>()
@@ -177,20 +178,12 @@ export class MicrosoftRewardsBot {
         let refreshSucceeded = false
 
         if (!account?.email) {
-            this.logger.debug(
-                this.isMobile,
-                'CONTEXT-REFRESH',
-                `无法刷新奖励上下文 | 原因=${reason} | 账户=不可用`
-            )
+            this.logger.debug(this.isMobile, 'CONTEXT-REFRESH', `无法刷新奖励上下文 | 原因=${reason} | 账户=不可用`)
             return false
         }
 
         try {
-            this.logger.warn(
-                this.isMobile,
-                'CONTEXT-REFRESH',
-                `请求失败后正在刷新奖励浏览器上下文 | 原因=${reason}`
-            )
+            this.logger.warn(this.isMobile, 'CONTEXT-REFRESH', `请求失败后正在刷新奖励浏览器上下文 | 原因=${reason}`)
 
             if (!page || page.isClosed()) {
                 recoverySession = await this.browserFactory.createBrowser(account)
@@ -377,6 +370,7 @@ export class MicrosoftRewardsBot {
             )
 
             if (this.activeWorkers <= 0) {
+                hadWorkerFailure ||= allAccountStats.some(stat => !stat.success)
                 const totalCollectedPoints = allAccountStats.reduce((sum, s) => sum + s.collectedPoints, 0)
                 const totalInitialPoints = allAccountStats.reduce((sum, s) => sum + s.initialPoints, 0)
                 const totalFinalPoints = allAccountStats.reduce((sum, s) => sum + s.finalPoints, 0)
@@ -385,8 +379,8 @@ export class MicrosoftRewardsBot {
                 this.logger.info(
                     'main',
                     'RUN-END',
-                    `全部账户完成 | 处理账户数=${allAccountStats.length} | 获得积分=${totalCollectedPoints} | 原余额=${totalInitialPoints} | 现余额=${totalFinalPoints} | 运行分钟数=${totalDurationMinutes}`,
-                    'green'
+                    `${hadWorkerFailure ? '账户处理结束，存在失败活动' : '全部账户完成'} | 处理账户数=${allAccountStats.length} | 获得积分=${totalCollectedPoints} | 原余额=${totalInitialPoints} | 现余额=${totalFinalPoints} | 运行分钟数=${totalDurationMinutes}`,
+                    hadWorkerFailure ? 'red' : 'green'
                 )
 
                 await this.sendPushPlusSummary(allAccountStats, runStartTime, hadWorkerFailure)
@@ -427,7 +421,7 @@ export class MicrosoftRewardsBot {
                 }
 
                 await flushAllWebhooks()
-                process.exit(0)
+                process.exit(stats.some(stat => !stat.success) ? 1 : 0)
             } catch (error) {
                 this.logger.error(
                     'main',
@@ -584,20 +578,22 @@ export class MicrosoftRewardsBot {
                             finalPoints: accountFinalPoints,
                             collectedPoints: collectedPoints,
                             duration: parseFloat(durationSeconds),
-                            success: true
+                            success: !result.error,
+                            error: result.error
                         })
 
                         this.logger.info(
                             'main',
                             'ACCOUNT-END',
-                            `账户完成: ${accountEmail} | 获得积分=${collectedPoints} | 原余额=${accountInitialPoints} | 现余额=${accountFinalPoints} | 持续秒数=${durationSeconds}`,
-                            'green'
+                            `账户${result.error ? '存在失败活动' : '完成'}: ${accountEmail} | 获得积分=${collectedPoints} | 原余额=${accountInitialPoints} | 现余额=${accountFinalPoints} | 持续秒数=${durationSeconds}`,
+                            result.error ? 'red' : 'green'
                         )
                     }
                 } else {
-                    const errorDetail = flowError && flowError !== 'undefined'
-                        ? flowError.replace(/\r?\n/g, ' ').slice(0, 120)
-                        : '流程失败（未捕获到错误详情）'
+                    const errorDetail =
+                        flowError && flowError !== 'undefined'
+                            ? flowError.replace(/\r?\n/g, ' ').slice(0, 120)
+                            : '流程失败（未捕获到错误详情）'
 
                     accountStats.push({
                         email: accountEmail,
@@ -630,6 +626,7 @@ export class MicrosoftRewardsBot {
         }
 
         if (this.config.clusters <= 1 && cluster.isPrimary) {
+            const hadFailure = accountStats.some(s => !s.success)
             const totalCollectedPoints = accountStats.reduce((sum, s) => sum + s.collectedPoints, 0)
             const totalInitialPoints = accountStats.reduce((sum, s) => sum + s.initialPoints, 0)
             const totalFinalPoints = accountStats.reduce((sum, s) => sum + s.finalPoints, 0)
@@ -638,46 +635,26 @@ export class MicrosoftRewardsBot {
             this.logger.info(
                 'main',
                 'RUN-END',
-                `全部账户完成 | 处理账户数=${accountStats.length} | 获得积分=${totalCollectedPoints} | 原余额=${totalInitialPoints} | 现余额=${totalFinalPoints} | 运行分钟数=${totalDurationMinutes}`,
-                'green'
+                `${hadFailure ? '账户处理结束，存在失败活动' : '全部账户完成'} | 处理账户数=${accountStats.length} | 获得积分=${totalCollectedPoints} | 原余额=${totalInitialPoints} | 现余额=${totalFinalPoints} | 运行分钟数=${totalDurationMinutes}`,
+                hadFailure ? 'red' : 'green'
             )
 
-            const hadFailure = accountStats.some(s => !s.success)
             await this.sendPushPlusSummary(accountStats, runStartTime, hadFailure)
             await this.sendServerChanSummary(accountStats, runStartTime, hadFailure)
             await this.sendClawBotSummary(accountStats, runStartTime, hadFailure)
             await flushAllWebhooks()
 
             if (!hadFailure) markRunSucceeded()
-            process.exit(0)
+            process.exit(hadFailure ? 1 : 0)
         }
 
         return accountStats
     }
 
-    /**
-     * 执行一个活动分组，结束后插入间隔。
-     * 分组几乎瞬间返回说明本来就没活可干（任务全部已完成），只等几秒，
-     * 不再空等 1-4 分钟；间隔时长同时打到 INFO 日志，避免看起来像卡死。
-     */
-    private async runWorkers(label: string, task: () => Promise<unknown>): Promise<void> {
-        this.logger.info(this.isMobile, 'FLOW', `开始 "${label}"`)
-        const startedAt = Date.now()
-        await task()
-        const spentMs = Date.now() - startedAt
-        await this.gapBetweenWorkers(label, spentMs)
-    }
-
-    private async gapBetweenWorkers(label?: string, spentMs?: number): Promise<void> {
-        const idle = spentMs !== undefined && spentMs < 2000
-        const delayMs = idle ? this.utils.randomDelay(3000, 8000) : this.utils.randomDelay(60000, 240000)
-        const spentText = spentMs !== undefined ? `耗时 ${(spentMs / 1000).toFixed(1)}s | ` : ''
-        const reason = label ? (idle ? `"${label}" 无需处理` : `"${label}" 完成`) : '继续下一个步骤'
-        this.logger.info(
-            this.isMobile,
-            'FLOW',
-            `${reason} | ${spentText}等待 ${Math.round(delayMs / 1000)} 秒后继续`
-        )
+    private async gapBetweenWorkers(): Promise<void> {
+        const delayMs = this.utils.randomDelay(60000, 240000)
+        // 打在 INFO 级别：间隔最长 4 分钟，debug 下完全看不见，容易被误认为卡死
+        this.logger.info(this.isMobile, 'FLOW', `任务间隔等待 | ${Math.round(delayMs / 1000)} 秒后继续`)
         await this.utils.wait(delayMs)
     }
 
@@ -694,9 +671,7 @@ export class MicrosoftRewardsBot {
         this.logger.info(
             'main',
             'ACCOUNT-DELAY',
-            `等待 ${(delayMs / 1000).toFixed(1)} 秒后开始下一个账户${
-                nextEmail ? ` (${nextEmail})` : ''
-            }`
+            `等待 ${(delayMs / 1000).toFixed(1)} 秒后开始下一个账户${nextEmail ? ` (${nextEmail})` : ''}`
         )
         await this.utils.wait(delayMs)
     }
@@ -735,6 +710,16 @@ export class MicrosoftRewardsBot {
             this.config.workers.doAppPromotions ||
             this.config.workers.doReadToEarn
         const needsAppAccessToken = this.config.experimental.edgeBrowsing || needsAppActivities
+        let checkInError: string | undefined
+        const runDailyCheckIn = async (): Promise<boolean> => {
+            try {
+                return await this.activities.doDailyCheckIn()
+            } catch (error) {
+                // 已尝试执行（请求已发出）即视为干过活，保留任务间隔；失败状态仍传递至最终汇总
+                checkInError = error instanceof Error ? error.message : String(error)
+                return true
+            }
+        }
 
         let mobileSession: BrowserSession | null = null
         let desktopSession: BrowserSession | null = null
@@ -793,6 +778,8 @@ export class MicrosoftRewardsBot {
 
                 // 桌面会话预热：登录完立即保存并关闭，把需要人工批准的桌面登录
                 // 挪到运行开头（紧跟移动端批准之后）；后续桌面阶段从 SQLite 恢复会话，不再触发批准
+                // 预热失败（如批准超时无人处理）时置位，后续桌面阶段整体跳过，移动端任务照常跑完
+                let desktopPrewarmFailed = false
                 const prewarmDesktop =
                     this.config.prewarmDesktopLogin &&
                     (this.config.workers.doPunchCards ||
@@ -805,16 +792,13 @@ export class MicrosoftRewardsBot {
                             desktopSession = await this.createDesktopSession(account)
                         })
                         await closeDesktopSession()
-                        this.logger.info(
-                            'main',
-                            'FLOW',
-                            '桌面会话预热完成 | 后续桌面阶段将直接复用已保存会话'
-                        )
+                        this.logger.info('main', 'FLOW', '桌面会话预热完成 | 后续桌面阶段将直接复用已保存会话')
                     } catch (error) {
+                        desktopPrewarmFailed = true
                         this.logger.warn(
                             'main',
                             'FLOW',
-                            `桌面会话预热失败，将在桌面阶段重试登录 | 原因=${
+                            `桌面会话预热失败，本轮跳过桌面阶段，移动端任务继续 | 原因=${
                                 error instanceof Error ? error.message : String(error)
                             }`
                         )
@@ -823,11 +807,7 @@ export class MicrosoftRewardsBot {
 
                 if (fullApi) {
                     await closeMobileSession()
-                    this.logger.info(
-                        'main',
-                        'FLOW',
-                        '移动端登录浏览器已关闭；继续使用已保存的会话和 HTTP 请求'
-                    )
+                    this.logger.info('main', 'FLOW', '移动端登录浏览器已关闭；继续使用已保存的会话和 HTTP 请求')
                 }
 
                 const data: DashboardData = await this.browser.func.getDashboardData()
@@ -926,9 +906,9 @@ export class MicrosoftRewardsBot {
                 this.logger.info(
                     'main',
                     'POINTS',
-                    `今日可赚取 | 移动端: ${browserEarnable.mobileSearchPoints} | 浏览器: ${
-                        browserEarnable.desktopSearchPoints
-                    } | App: ${appEarnable?.totalEarnablePoints ?? 0} | ${accountEmail} | locale: ${this.accountLocale.locale}`
+                    `今日可赚取 | 移动端: ${browserEarnable.mobileSearchPoints ?? '未提供'} | 浏览器: ${
+                        browserEarnable.desktopSearchPoints ?? '未提供'
+                    } | App: ${appEarnable?.totalEarnablePoints ?? '未知'} | ${accountEmail} | locale: ${this.accountLocale.locale}`
                 )
 
                 const parallel = this.config.searchSettings.parallelSearching
@@ -946,9 +926,7 @@ export class MicrosoftRewardsBot {
                             this.logger.error(
                                 this.isMobile,
                                 'EDGE-BROWSING',
-                                `意外的后台任务失败 | 信息=${
-                                    error instanceof Error ? error.message : String(error)
-                                }`
+                                `意外的后台任务失败 | 信息=${error instanceof Error ? error.message : String(error)}`
                             )
                         })
                         .finally(() => {
@@ -961,16 +939,17 @@ export class MicrosoftRewardsBot {
                         await this.activities.doEnsureStreakProtection()
                     }
                     if (this.config.workers.doPunchCards) {
-                        await this.runWorkers('打卡任务', () => this.activities.doPunchCardsMobile(data))
+                        if (await this.activities.doPunchCardsMobile(data)) await this.gapBetweenWorkers()
                     }
                     if (this.config.workers.doActivateSearchPerk) {
-                        await this.runWorkers('搜索特权', () => this.activities.doActivateSearchPerk(data))
+                        if (await this.activities.doActivateSearchPerk(data)) await this.gapBetweenWorkers()
                     }
 
                     const plan = await this.searchManager.getSearchPoints()
                     const doMobileSearch = plan.doMobile
                     const doDesktopSearch = plan.doDesktop
-                    const desktopBrowserNeeded = this.config.workers.doPunchCards || doVisualSearch
+                    const desktopBrowserNeeded =
+                        (this.config.workers.doPunchCards || doVisualSearch) && !desktopPrewarmFailed
 
                     if (doDesktopSearch && !desktopBrowserNeeded) {
                         this.cookies.desktop = [...this.cookies.mobile]
@@ -987,19 +966,19 @@ export class MicrosoftRewardsBot {
                     }
 
                     if (this.config.workers.doDailySet) {
-                        await this.runWorkers('每日任务', () => this.activities.doDailySet(data))
+                        if (await this.activities.doDailySet(data)) await this.gapBetweenWorkers()
                     }
                     if (this.config.workers.doMorePromotions) {
-                        await this.runWorkers('更多推广', () => this.activities.doMorePromotions(data))
+                        if (await this.activities.doMorePromotions(data)) await this.gapBetweenWorkers()
                     }
                     if (appAvailable && this.config.workers.doDailyCheckIn) {
-                        await this.runWorkers('每日签到', () => this.activities.doDailyCheckIn())
+                        if (await runDailyCheckIn()) await this.gapBetweenWorkers()
                     }
                     if (appAvailable && this.config.workers.doAppPromotions && appData) {
-                        await this.runWorkers('App 活动', () => this.activities.doAppPromotions(appData))
+                        if (await this.activities.doAppPromotions(appData)) await this.gapBetweenWorkers()
                     }
                     if (appAvailable && this.config.workers.doReadToEarn) {
-                        await this.runWorkers('读文赚分', () => this.activities.doReadToEarn())
+                        if (await this.activities.doReadToEarn()) await this.gapBetweenWorkers()
                     }
 
                     if (doMobileSearch) mobilePoints = await this.searchManager.searchMobile(account)
@@ -1010,25 +989,25 @@ export class MicrosoftRewardsBot {
                         await this.activities.doEnsureStreakProtection()
                     }
                     if (this.config.workers.doDailySet) {
-                        await this.runWorkers('每日任务', () => this.activities.doDailySet(data))
+                        if (await this.activities.doDailySet(data)) await this.gapBetweenWorkers()
                     }
                     if (this.config.workers.doActivateSearchPerk) {
-                        await this.runWorkers('搜索特权', () => this.activities.doActivateSearchPerk(data))
+                        if (await this.activities.doActivateSearchPerk(data)) await this.gapBetweenWorkers()
                     }
                     if (this.config.workers.doMorePromotions) {
-                        await this.runWorkers('更多推广', () => this.activities.doMorePromotions(data))
+                        if (await this.activities.doMorePromotions(data)) await this.gapBetweenWorkers()
                     }
                     if (appAvailable && this.config.workers.doDailyCheckIn) {
-                        await this.runWorkers('每日签到', () => this.activities.doDailyCheckIn())
+                        if (await runDailyCheckIn()) await this.gapBetweenWorkers()
                     }
                     if (appAvailable && this.config.workers.doAppPromotions && appData) {
-                        await this.runWorkers('App 活动', () => this.activities.doAppPromotions(appData))
+                        if (await this.activities.doAppPromotions(appData)) await this.gapBetweenWorkers()
                     }
                     if (appAvailable && this.config.workers.doReadToEarn) {
-                        await this.runWorkers('读文赚分', () => this.activities.doReadToEarn())
+                        if (await this.activities.doReadToEarn()) await this.gapBetweenWorkers()
                     }
                     if (this.config.workers.doPunchCards) {
-                        await this.runWorkers('打卡任务', () => this.activities.doPunchCardsMobile(data))
+                        if (await this.activities.doPunchCardsMobile(data)) await this.gapBetweenWorkers()
                     }
 
                     const plan = await this.searchManager.getSearchPoints()
@@ -1036,14 +1015,15 @@ export class MicrosoftRewardsBot {
                     const doDesktopSearch = plan.doDesktop
 
                     const desktopBrowserNeeded =
-                        this.config.workers.doPunchCards || doVisualSearch || (doDesktopSearch && !apiSearch)
+                        (this.config.workers.doPunchCards || doVisualSearch || (doDesktopSearch && !apiSearch)) &&
+                        !desktopPrewarmFailed
 
                     if (apiSearch && doDesktopSearch && !desktopBrowserNeeded) {
                         this.cookies.desktop = [...this.cookies.mobile]
                         this.fingerprintDesktop = await this.browserFactory.generateFingerprint(false)
                     }
 
-                    if (parallel && !apiSearch && doMobileSearch && doDesktopSearch) {
+                    if (parallel && !apiSearch && doMobileSearch && doDesktopSearch && !desktopPrewarmFailed) {
                         await executionContext.run({ isMobile: false, account }, async () => {
                             desktopSession = await this.createDesktopSession(account)
                             if (this.config.workers.doPunchCards) await this.activities.doPunchCardsDesktop()
@@ -1104,17 +1084,13 @@ export class MicrosoftRewardsBot {
                 )
 
                 if (this.config.workers.doClaimBonusPoints) {
-                    await this.gapBetweenWorkers()
+                    if (this.nextActions.reportClaimAllPoints) await this.gapBetweenWorkers()
                     await this.activities.doClaimBonusPoints()
                 }
 
                 if (edgeBrowsingTask) {
                     if (!edgeBrowsingFinished) {
-                        this.logger.info(
-                            this.isMobile,
-                            'EDGE-BROWSING',
-                            '前台活动已完成；正在等待后台 Edge 浏览活动'
-                        )
+                        this.logger.info(this.isMobile, 'EDGE-BROWSING', '前台活动已完成；正在等待后台 Edge 浏览活动')
                     }
                     await edgeBrowsingTask
                     edgeBrowsingTask = null
@@ -1131,7 +1107,8 @@ export class MicrosoftRewardsBot {
 
                 return {
                     initialPoints,
-                    collectedPoints: collectedPoints || 0
+                    collectedPoints: collectedPoints || 0,
+                    error: checkInError
                 }
             })
         } finally {
@@ -1224,9 +1201,11 @@ async function main(): Promise<void> {
     }
 }
 
-main().catch(async error => {
-    const tmpBot = new MicrosoftRewardsBot()
-    tmpBot.logger.error('main', 'MAIN-ERROR', error as Error)
-    await flushAllWebhooks()
-    process.exit(1)
-})
+if (require.main === module) {
+    main().catch(async error => {
+        const tmpBot = new MicrosoftRewardsBot()
+        tmpBot.logger.error('main', 'MAIN-ERROR', error as Error)
+        await flushAllWebhooks()
+        process.exit(1)
+    })
+}
