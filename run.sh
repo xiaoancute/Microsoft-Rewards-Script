@@ -122,6 +122,8 @@ do_setup() {
         || die "写入 config.json 失败"
     ok "配置完成（${count} 个账号）"
 
+    if needs_build; then do_build; fi
+
     if [ "$LOGIN_MODE" = "1" ]; then
         echo
         info "接下来逐个打开浏览器登录，每个账号登录完成后回车"
@@ -174,8 +176,8 @@ ok "Node $(node -v)  ($NODE_BIN)"
 
 ACC1_EMAIL="$(grep -m1 '^ACCOUNT_1_EMAIL=' .env 2>/dev/null | cut -d= -f2-)"
 ACC1_PASS="$(grep -m1 '^ACCOUNT_1_PASSWORD=' .env 2>/dev/null | cut -d= -f2-)"
-if [ -z "$ACC1_EMAIL" ] || [ "$ACC1_EMAIL" = "email@example.com" ] \
-    || { [ -z "$ACC1_PASS" ] && [ ! -d "sessions/profiles/$ACC1_EMAIL/desktop" ]; }; then
+if [ -z "$MODE" ] && { [ -z "$ACC1_EMAIL" ] || [ "$ACC1_EMAIL" = "email@example.com" ] \
+    || { [ -z "$ACC1_PASS" ] && [ ! -f "sessions/profiles/$ACC1_EMAIL/.logged-in" ]; }; }; then
     warn "还没有可用的登录配置，先走一遍配置向导"
     do_setup
     echo
@@ -224,12 +226,17 @@ MISSING_PASS=""
 while IFS='|' read -r slot mail haspass hastotp proxy; do
     [ -n "$slot" ] || continue
     line="    槽位 $slot: $mail"
-    [ "$haspass" = "1" ] || { line="$line  (缺密码)"; MISSING_PASS=1; }
+    if [ "$haspass" != "1" ] && [ ! -f "sessions/profiles/$mail/.logged-in" ]; then
+        line="$line  (缺密码/未登录)"
+        MISSING_PASS=1
+    fi
     [ "$hastotp" = "1" ] && line="$line  [2FA]"
     [ "$proxy" != "-" ] && line="$line  [代理]"
     printf '%s\n' "$line"
 done <<< "$ACCOUNTS"
-[ -z "$MISSING_PASS" ] || die "有账号没填密码，先在 .env 里补上"
+[ -z "$MISSING_PASS" ] || die "有账号还没有可用登录态：
+  浏览器登录: ./run.sh login
+  或用密码:   ./run.sh setup 里选 2)"
 
 if [ "$MODE" = "check" ]; then
     ok "自检通过，跑 ./run.sh 就能启动"

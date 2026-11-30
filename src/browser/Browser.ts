@@ -386,19 +386,34 @@ class Browser {
 
         const context = handle.context
         const probe = await context.newPage()
-        const live = await probe.evaluate(() => {
+        const live = await probe.evaluate(async () => {
             const nav = navigator as unknown as {
                 userAgent: string
                 platform: string
                 languages: string[]
-                userAgentData?: { brands?: { brand: string; version: string }[] }
+                userAgentData?: {
+                    brands?: { brand: string; version: string }[]
+                    platform?: string
+                    getHighEntropyValues?: (hints: string[]) => Promise<Record<string, unknown>>
+                }
+            }
+            const data = nav.userAgentData
+            let high: Record<string, unknown> = {}
+            try {
+                high = (await data?.getHighEntropyValues?.(['architecture', 'bitness', 'platformVersion', 'model'])) ?? {}
+            } catch {
+                // 部分版本不支持高熵值
             }
             return {
                 userAgent: nav.userAgent,
                 platform: nav.platform,
                 languages: nav.languages,
-                brands:
-                    nav.userAgentData?.brands?.map(item => `"${item.brand}";v="${item.version}"`).join(', ') ?? '',
+                brands: data?.brands?.map(item => `"${item.brand}";v="${item.version}"`).join(', ') ?? '',
+                platformName: data?.platform ?? '',
+                platformVersion: String(high.platformVersion ?? ''),
+                architecture: String(high.architecture ?? ''),
+                bitness: String(high.bitness ?? ''),
+                model: String(high.model ?? ''),
                 screen: {
                     width: screen.width,
                     height: screen.height,
@@ -422,7 +437,11 @@ class Browser {
                 'user-agent': live.userAgent,
                 'sec-ch-ua': live.brands,
                 'sec-ch-ua-mobile': '?0',
-                'sec-ch-ua-platform': `"${desktopPlatform === 'macos' ? 'macOS' : 'Windows'}"`
+                'sec-ch-ua-platform': `"${live.platformName || (desktopPlatform === 'macos' ? 'macOS' : 'Windows')}"`,
+                ...(live.platformVersion && { 'sec-ch-ua-platform-version': `"${live.platformVersion}"` }),
+                ...(live.architecture && { 'sec-ch-ua-arch': `"${live.architecture}"` }),
+                ...(live.bitness && { 'sec-ch-ua-bitness': `"${live.bitness}"` }),
+                ...(live.model && { 'sec-ch-ua-model': `"${live.model}"` })
             }
         } as unknown as BrowserFingerprintWithHeaders
 

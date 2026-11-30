@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
 import {
     getDirname,
     getProjectRoot,
@@ -98,6 +101,18 @@ if (command === 'email') {
     }
 }
 
+/**
+ * fingerprint-chromium 的登录态存在 profile 目录里，
+ * 只清数据库会导致"以为退出了登录、实际还是登录状态"。
+ */
+function clearProfiles(sessionPath, email) {
+    const base = path.resolve(projectRoot, sessionPath, 'profiles')
+    const target = email ? path.join(base, email) : base
+    if (!fs.existsSync(target)) return false
+    fs.rmSync(target, { recursive: true, force: true })
+    return true
+}
+
 const { data: config } = loadConfig(projectRoot)
 const { dbPath, exists } = getSessionDbPath(projectRoot, config.sessionPath)
 
@@ -125,11 +140,17 @@ try {
             process.exitCode = 1
         } else {
             const removed = clearSessionRows(db, email)
+            if (clearProfiles(config.sessionPath, matches[0].email)) {
+                log('SUCCESS', `Removed browser profile for ${matches[0].email}.`)
+            }
             log('SUCCESS', `Removed ${removed} session row(s) for ${matches[0].email}.`)
             process.exitCode = 0
         }
     } else {
         const removed = clearSessionRows(db)
+        if (clearProfiles(config.sessionPath)) {
+            log('SUCCESS', 'Removed all browser profiles (sessions/profiles).')
+        }
         log('SUCCESS', `Removed all ${removed} session row(s) from ${dbPath}.`)
         process.exitCode = 0
     }

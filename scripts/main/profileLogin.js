@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline/promises'
 
@@ -71,10 +72,20 @@ for (const account of targets) {
     console.log('[*] 登录成功、能看到 Rewards 面板后，回到终端按回车保存并退出')
     await rl.question('').catch(() => undefined)
 
-    // 把当前 cookies 回写到 playwright 的 storageState，便于没有 profile 的引擎复用
-    await handle.context.storageState().catch(() => {})
+    // 用 cookie 判断是否真的登录成功，而不是只看 profile 目录存在
+    const cookies = await handle.context.cookies('https://rewards.bing.com').catch(() => [])
+    const loggedIn = cookies.some(cookie => cookie.name === 'RPSSecAuth' || cookie.name === '_C_Auth')
+    const marker = path.join(projectRoot, config.sessionPath, 'profiles', account.email, '.logged-in')
+    if (loggedIn) {
+        fs.mkdirSync(path.dirname(marker), { recursive: true })
+        fs.writeFileSync(marker, new Date().toISOString() + '\n')
+        console.log(`[+] ${account.email} 已登录，状态已保存在 profile 中`)
+    } else {
+        console.log(`[!] ${account.email} 没有检测到登录 Cookie，本次标记为未登录`)
+        fs.rmSync(marker, { force: true })
+    }
+
     await handle.close()
-    console.log(`[+] ${account.email} 的登录状态已保存在 profile 中`)
 }
 
 await rl.close()

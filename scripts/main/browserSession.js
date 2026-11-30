@@ -96,6 +96,13 @@ try {
 
 const { data: config } = loadConfig(projectRoot)
 
+if (config.browserEngine === 'fingerprint-chromium') {
+    log(
+        'WARN',
+        'browserEngine=fingerprint-chromium：本命令用 patchright 打开，不会读取该引擎的 profile，看到的登录态可能与实际运行不一致；查看/刷新登录请用 ./run.sh login'
+    )
+}
+
 const accounts = loadAccountsFromEnv(projectRoot)
 const account = findAccountByEmail(accounts, accountEmail)
 if (!account) {

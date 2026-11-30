@@ -210,6 +210,11 @@ export const ConfigSchema = z.object({
     }),
     consoleLogFilter: LogFilterSchema,
     webhook: WebhookSchema,
+    fingerprintChromium: z
+        .object({
+            executablePath: z.string().optional()
+        })
+        .optional(),
     fingerprint: z
         .object({
             timezone: z
