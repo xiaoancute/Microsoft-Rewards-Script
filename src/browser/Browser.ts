@@ -68,9 +68,11 @@ class Browser {
         // patchright 的 InitScript 走 Route 注入，实测不生效；要伪装 navigator.platform
         // 等 JS 层指纹必须换 playwright 驱动
         const engine = this.bot.config.browserEngine ?? 'patchright'
-        const engineModule = await import(engine === 'playwright' ? 'playwright' : 'patchright')
+        const enginePackage = engine === 'rebrowser' ? 'rebrowser-playwright' : engine
+        const engineModule = await import(enginePackage)
         const chromium = (engineModule as unknown as typeof import('patchright')).chromium
-        const engineExecutablePath = engine === 'playwright' ? findBundledChromium() : undefined
+        // 只有 patchright 自带浏览器；playwright / rebrowser 复用同一份 Chromium
+        const engineExecutablePath = engine === 'patchright' ? undefined : findBundledChromium()
 
         const hasProxy = Boolean(account.proxy.url)
         const ignoreCertificateErrors = hasProxy && this.bot.config.proxy.ignoreCertificateErrors

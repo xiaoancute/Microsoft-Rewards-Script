@@ -6,7 +6,7 @@ export type BrowserChannel = 'chromium' | 'msedge'
  *   实际不生效，无法伪装 navigator.platform 等 JS 层指纹
  * - playwright：InitScript 正常执行，可以伪装成 Windows 等其它系统
  */
-export type BrowserEngine = 'patchright' | 'playwright'
+export type BrowserEngine = 'patchright' | 'playwright' | 'rebrowser'
 
 export interface Config {
     sessionPath: string
