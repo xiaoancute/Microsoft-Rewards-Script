@@ -4,6 +4,28 @@ interface UserAgentData {
     uaFullVersion?: string
     brands?: { brand: string; version: string }[]
     fullVersionList?: { brand: string; version: string }[]
+    platform?: string
+    platformVersion?: string
+}
+
+/**
+ * Windows 的 UA-CH platformVersion 只到 15.0.0（Win11 24H2），
+ * 生成器有时会吐出 19.0.0 这种不存在的版本，被指纹站直接当成造假。
+ */
+const WINDOWS_PLATFORM_VERSIONS = ['10.0.0', '13.0.0', '14.0.0', '15.0.0']
+
+function normalizePlatformVersion(nav: FingerprintNavigator): string | undefined {
+    const data = nav.userAgentData
+    if (!data || String(data.platform ?? '') !== 'Windows') return undefined
+
+    const current = String(data.platformVersion ?? '')
+    if (WINDOWS_PLATFORM_VERSIONS.includes(current)) return current
+
+    const major = Number.parseInt(current, 10)
+    if (Number.isFinite(major) && major >= 13 && major <= 15) return current
+    // 不合法时回落到最常见的 Windows 10
+    data.platformVersion = '10.0.0'
+    return data.platformVersion
 }
 
 interface FingerprintNavigator {
@@ -49,6 +71,11 @@ export function alignUserAgentVersion(
             `v="${version}"`
         )
     }
+    const platformVersion = normalizePlatformVersion(nav)
+    if (platformVersion) {
+        headers['sec-ch-ua-platform-version'] = `"${platformVersion}"`
+    }
+
     if (nav.userAgentData) {
         nav.userAgentData.uaFullVersion = version
         nav.userAgentData.brands = (nav.userAgentData.brands ?? []).map(item => ({
