@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 import type { Browser as PatchrightBrowser, BrowserContext } from 'patchright'
 import { newInjectedContext } from 'fingerprint-injector'
 import { BrowserFingerprintWithHeaders, FingerprintGenerator } from 'fingerprint-generator'
@@ -7,6 +9,12 @@ import { loadSession, saveFingerprint } from '../util/SessionStore'
 import { alignUserAgentVersion } from '../util/Fingerprint'
 import { fingerprintMatchesLocale } from '../util/Locale'
 import { formatBrowserProxyServer } from '../util/Proxy'
+import { getProjectRoot } from '../util/ConfigSync'
+import {
+    findFingerprintChromiumBinary,
+    fingerprintSeedFor,
+    launchFingerprintChromium
+} from './FingerprintChromium'
 import { UserAgentManager } from './UserAgent'
 import { URLs } from '../constants/urls'
 import {
@@ -71,6 +79,12 @@ class Browser {
         const enginePackage = engine === 'rebrowser' ? 'rebrowser-playwright' : engine
         const engineModule = await import(enginePackage)
         const chromium = (engineModule as unknown as typeof import('patchright')).chromium
+
+        // 源码级补丁浏览器：Canvas / Audio / 字体都在进程内按种子伪造，
+        // 不同账号 = 不同"设备"，这是 JS 注入做不到的
+        if (engine === 'fingerprint-chromium') {
+            return this.createFingerprintChromiumBrowser(account, chromium, headless)
+        }
         // 只有 patchright 自带浏览器；playwright / rebrowser 复用同一份 Chromium
         const engineExecutablePath = engine === 'patchright' ? undefined : findBundledChromium()
 
@@ -323,6 +337,111 @@ class Browser {
      * 把浏览器指纹里的 UA / Client Hints 头同步到 HTTP 客户端，
      * 否则 impit 会用自带的 Chrome UA，与浏览器的 Edge 身份不一致。
      */
+    /**
+     * 源码级补丁浏览器：Canvas / Audio / 字体 / ClientRects 在浏览器进程内按种子伪造，
+     * 不同账号就是不同"设备"，且 Worker 与主线程一致。
+     */
+    private async createFingerprintChromiumBrowser(
+        account: Account,
+        chromium: typeof import('patchright').chromium,
+        headless: boolean
+    ): Promise<BrowserCreationResult> {
+        const executablePath =
+            this.bot.config.fingerprintChromium?.executablePath ??
+            findFingerprintChromiumBinary(getProjectRoot())
+        if (!executablePath) {
+            throw new Error(
+                '未找到 fingerprint-chromium：请解压到 .browsers/ 下，或配置 fingerprintChromium.executablePath'
+            )
+        }
+
+        const platform = this.bot.config.fingerprint?.desktopOs
+        const brand = this.bot.config.fingerprint?.browser === 'edge' ? 'Edge' : 'Chrome'
+        const proxyUrl = account.proxy.url
+            ? formatBrowserProxyServer(account.proxy.url, account.proxy.port)
+            : undefined
+        const seed = fingerprintSeedFor(account.email, this.bot.isMobile)
+        const desktopPlatform = platform && platform !== 'auto' ? platform : 'windows'
+
+        const handle = await launchFingerprintChromium(
+            {
+                executablePath,
+                profileDir: path.join(
+                    this.bot.config.sessionPath,
+                    'profiles',
+                    account.email,
+                    this.bot.isMobile ? 'mobile' : 'desktop'
+                ),
+                seed,
+                acceptLanguage: this.bot.accountLocale.acceptedLocales.join(','),
+                timezone: this.bot.config.fingerprint?.timezone,
+                proxyUrl,
+                headless,
+                platform: desktopPlatform,
+                brand,
+                hardwareConcurrency: 4 + (seed % 9)
+            },
+            endpoint => chromium.connectOverCDP(endpoint)
+        )
+
+        const context = handle.context
+        const probe = await context.newPage()
+        const live = await probe.evaluate(() => {
+            const nav = navigator as unknown as {
+                userAgent: string
+                platform: string
+                languages: string[]
+                userAgentData?: { brands?: { brand: string; version: string }[] }
+            }
+            return {
+                userAgent: nav.userAgent,
+                platform: nav.platform,
+                languages: nav.languages,
+                brands:
+                    nav.userAgentData?.brands?.map(item => `"${item.brand}";v="${item.version}"`).join(', ') ?? '',
+                screen: {
+                    width: screen.width,
+                    height: screen.height,
+                    colorDepth: screen.colorDepth,
+                    devicePixelRatio: devicePixelRatio
+                }
+            }
+        })
+        await probe.close()
+
+        const fingerprint = {
+            fingerprint: {
+                screen: live.screen,
+                navigator: {
+                    userAgent: live.userAgent,
+                    platform: live.platform,
+                    languages: live.languages
+                }
+            },
+            headers: {
+                'user-agent': live.userAgent,
+                'sec-ch-ua': live.brands,
+                'sec-ch-ua-mobile': '?0',
+                'sec-ch-ua-platform': `"${desktopPlatform === 'macos' ? 'macOS' : 'Windows'}"`
+            }
+        } as unknown as BrowserFingerprintWithHeaders
+
+        this.rememberHttpHeaders(this.bot.isMobile, fingerprint)
+        this.syncHttpHeaders(this.bot.isMobile)
+        this.bot.logger.info(
+            this.bot.isMobile,
+            'BROWSER',
+            `指纹浏览器已启动 | seed=${seed} | platform=${desktopPlatform} | brand=${brand} | tz=${
+                this.bot.config.fingerprint?.timezone ?? 'system'
+            } | UA=${live.userAgent.slice(-40)}`
+        )
+        context.on('close', () => {
+            void handle.close()
+        })
+
+        return { context, fingerprint }
+    }
+
     private rememberHttpHeaders(isMobile: boolean, fingerprint: BrowserFingerprintWithHeaders): void {
         const headers = fingerprint.headers as unknown as Record<string, string>
         const picked: Record<string, string> = {}

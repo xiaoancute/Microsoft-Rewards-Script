@@ -147,7 +147,7 @@ export const ConfigSchema = z.object({
     sessionPath: z.string(),
     headless: z.boolean(),
     browserChannel: z.enum(['chromium', 'msedge']).default('chromium'),
-    browserEngine: z.enum(['patchright', 'playwright', 'rebrowser']).default('patchright'),
+    browserEngine: z.enum(['patchright', 'playwright', 'rebrowser', 'fingerprint-chromium']).default('patchright'),
     clusters: z.number().int().nonnegative(),
     errorDiagnostics: z.boolean(),
     ensureStreakProtection: z.boolean(),
