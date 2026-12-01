@@ -470,6 +470,16 @@ class Browser {
             saveStorageState(this.bot.config.sessionPath, account.email, false, state)
         }
 
+        // 关键：把 profile 里的 cookie 同步给 bot 的 HTTP 层。
+        // 否则面板主接口的 Cookie 头是空/过期的，微软返回"无 dashboard 数据"，
+        // 页面上就是那个 "Something went wrong when opening your profile" 横幅
+        this.bot.cookies.desktop = await context.cookies()
+        this.bot.logger.info(
+            this.bot.isMobile,
+            'BROWSER',
+            `已同步 profile cookie 到 HTTP 层 | ${this.bot.cookies.desktop.length} 个`
+        )
+
         this.rememberHttpHeaders(this.bot.isMobile, fingerprint)
         this.syncHttpHeaders(this.bot.isMobile)
         this.bot.logger.info(
