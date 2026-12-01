@@ -134,6 +134,18 @@ export async function launchFingerprintChromium(
         throw new Error(`${error instanceof Error ? error.message : String(error)} | ${stderr.slice(-300)}`)
     }
 
+    // 脚本被杀时一并结束浏览器进程，避免留下孤儿窗口
+    const killOnExit = () => {
+        try {
+            proc.kill('SIGKILL')
+        } catch {
+            // 进程已退出
+        }
+    }
+    process.once('exit', killOnExit)
+    process.once('SIGTERM', killOnExit)
+    process.once('SIGINT', killOnExit)
+
     const browser = await connect(`http://127.0.0.1:${port}`)
     const context = browser.contexts()[0]
     if (!context) throw new Error('指纹浏览器没有返回默认上下文')
@@ -144,6 +156,9 @@ export async function launchFingerprintChromium(
         seed: options.seed,
         close: async () => {
             closed = true
+            process.removeListener('exit', killOnExit)
+            process.removeListener('SIGTERM', killOnExit)
+            process.removeListener('SIGINT', killOnExit)
             await browser.close().catch(() => {})
             if (alive()) proc.kill('SIGKILL')
         }

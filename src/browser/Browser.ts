@@ -1,6 +1,6 @@
 import path from 'node:path'
 
-import type { Browser as PatchrightBrowser, BrowserContext } from 'patchright'
+import type { Browser as PatchrightBrowser, BrowserContext, Page } from 'patchright'
 import { newInjectedContext } from 'fingerprint-injector'
 import { BrowserFingerprintWithHeaders, FingerprintGenerator } from 'fingerprint-generator'
 
@@ -322,6 +322,8 @@ class Browser {
                 })
             }
 
+            this.attachDialogAutoDismiss(context)
+
             context.on('page', p => {
                 p.on('crash', () => this.bot.logger.error(this.bot.isMobile, 'BROWSER', `渲染器崩溃 | ${p.url()}`))
             })
@@ -399,6 +401,8 @@ class Browser {
         )
 
         const context = handle.context
+
+        this.attachDialogAutoDismiss(context)
 
         const probe = await context.newPage()
         const live = await probe.evaluate(async () => {
@@ -491,6 +495,25 @@ class Browser {
         })
 
         return { context, fingerprint }
+    }
+
+    /**
+     * rewards 页面偶尔会弹出 "Profile error occurred" 之类的 JS alert，
+     * 没人点掉就会一层层堆在窗口上并阻塞页面操作。这里统一自动确认。
+     */
+    private attachDialogAutoDismiss(context: BrowserContext): void {
+        const bind = (page: Page) => {
+            page.on('dialog', dialog => {
+                this.bot.logger.debug(
+                    this.bot.isMobile,
+                    'BROWSER',
+                    `自动关闭页面弹窗 | type=${dialog.type()} | message=${dialog.message().slice(0, 80)}`
+                )
+                void dialog.accept().catch(() => {})
+            })
+        }
+        context.pages().forEach(bind)
+        context.on('page', bind)
     }
 
     private rememberHttpHeaders(isMobile: boolean, fingerprint: BrowserFingerprintWithHeaders): void {
