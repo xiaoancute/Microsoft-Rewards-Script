@@ -308,6 +308,10 @@ export default class BrowserFunc {
                 const context = page.context()
                 await page.close().catch(() => {})
                 page = await context.newPage()
+                // 同步外层引用：index.ts / 其它活动用的是 bot.mainDesktopPage/mainMobilePage，
+                // 不更新的话后续活动拿到的是已关闭的旧页面
+                if (this.bot.isMobile) this.bot.mainMobilePage = page
+                else this.bot.mainDesktopPage = page
                 await page.goto(URLs.rewards.earn, { waitUntil: 'domcontentloaded' })
             }
 
