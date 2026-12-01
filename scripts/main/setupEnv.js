@@ -30,8 +30,8 @@ const setKey = (key, value) => {
 setKey(`ACCOUNT_${slot}_EMAIL`, email.trim())
 if (password) setKey(`ACCOUNT_${slot}_PASSWORD`, password)
 if (proxy.trim()) setKey(`ACCOUNT_${slot}_PROXY_URL`, proxy.trim())
-if (!/^ACCOUNT_\d+_GEO_LOCALE=/m.test(env)) setKey(`ACCOUNT_${slot}_GEO_LOCALE`, 'CN')
-if (!/^ACCOUNT_\d+_LANG_CODE=/m.test(env)) setKey(`ACCOUNT_${slot}_LANG_CODE`, 'zh-CN')
+setKey(`ACCOUNT_${slot}_GEO_LOCALE`, 'CN')
+setKey(`ACCOUNT_${slot}_LANG_CODE`, 'zh-CN')
 
 // 覆盖前先备份，避免误写导致账号丢失
 if (fs.existsSync(envPath)) {

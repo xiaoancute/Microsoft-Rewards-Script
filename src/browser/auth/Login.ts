@@ -821,8 +821,8 @@ export class Login {
                     this.bot.logger.warn(this.bot.isMobile, 'LOGIN', 'OTP页面上没有可用的备选操作')
                     // 有头模式：窗口开着，等人手动输完验证码/选择其他方式
                     if (this.bot.config.headless === false) {
-                        this.bot.logger.info(this.bot.isMobile, 'LOGIN', '请在打开的浏览器窗口里手动完成登录（最长等待 150 秒）')
-                        const deadline = Date.now() + 150_000
+                        this.bot.logger.info(this.bot.isMobile, 'LOGIN', '请在打开的浏览器窗口里手动完成登录（最长等待 300 秒）')
+                        const deadline = Date.now() + 300_000
                         let leftOtp = false
                         while (Date.now() < deadline) {
                             await this.bot.utils.wait(5000)
@@ -834,7 +834,7 @@ export class Login {
                             this.bot.logger.info(this.bot.isMobile, 'LOGIN', '检测到离开了 OTP 页面，继续流程')
                             return true
                         }
-                        this.bot.logger.warn(this.bot.isMobile, 'LOGIN', '等待手动登录超时（150 秒）')
+                        this.bot.logger.warn(this.bot.isMobile, 'LOGIN', '等待手动登录超时（300 秒）')
                     }
                     return false
                 }
