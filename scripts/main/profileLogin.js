@@ -72,9 +72,20 @@ for (const account of targets) {
     console.log('[*] 登录成功、能看到 Rewards 面板后，回到终端按回车保存并退出')
     await rl.question('').catch(() => undefined)
 
-    // 判断是否真的登录：cookie 特征 + 页面是否仍是"未登录"状态
-    const cookies = await handle.context.cookies().catch(() => [])
-    const authCookie = cookies.find(cookie => /RPSSecAuth|_C_Auth|CKTG|sso|ticket/i.test(cookie.name))
+    // 判断是否真的登录：live.com 有会话还不够，必须有 rewards 自己的 RPSSecAuth。
+    // 没有时主动触发一次 SSO 跳转（登录完 live 后访问 rewards 会自动签发）。
+    const hasRewardsAuth = cookies => cookies.some(c => c.name === 'RPSSecAuth' || c.name === '_C_Auth')
+
+    let cookies = await handle.context.cookies('https://rewards.bing.com').catch(() => [])
+    if (!hasRewardsAuth(cookies)) {
+        console.log('[*] 还没有 rewards 登录 Cookie，触发一次 SSO 跳转…')
+        const sso = await handle.context.newPage()
+        await sso.goto(LOGIN_URL, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {})
+        await new Promise(r => setTimeout(r, 8000))
+        await sso.close()
+        cookies = await handle.context.cookies('https://rewards.bing.com').catch(() => [])
+    }
+    const authCookie = cookies.find(cookie => /RPSSecAuth|_C_Auth/i.test(cookie.name))
 
     const checkPage = await handle.context.newPage()
     await checkPage.goto(LOGIN_URL, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {})

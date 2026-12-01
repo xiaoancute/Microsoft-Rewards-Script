@@ -819,6 +819,23 @@ export class Login {
                 this.passwordlessMethodSelected = false
                 if (!(await this.tryClick(page, this.selectors.backButton, 'Back button'))) {
                     this.bot.logger.warn(this.bot.isMobile, 'LOGIN', 'OTP页面上没有可用的备选操作')
+                    // 有头模式：窗口开着，等人手动输完验证码/选择其他方式
+                    if (this.bot.config.headless === false) {
+                        this.bot.logger.info(this.bot.isMobile, 'LOGIN', '请在打开的浏览器窗口里手动完成登录（最长等待 150 秒）')
+                        const deadline = Date.now() + 150_000
+                        let leftOtp = false
+                        while (Date.now() < deadline) {
+                            await this.bot.utils.wait(5000)
+                            leftOtp = !(await this.checkSelector(page, this.selectors.otpCodeEntry).catch(() => true))
+                            if (leftOtp) break
+                        }
+                        if (leftOtp) {
+                            await this.waitForIdle(page, 'after manual OTP completion')
+                            this.bot.logger.info(this.bot.isMobile, 'LOGIN', '检测到离开了 OTP 页面，继续流程')
+                            return true
+                        }
+                        this.bot.logger.warn(this.bot.isMobile, 'LOGIN', '等待手动登录超时（150 秒）')
+                    }
                     return false
                 }
 
