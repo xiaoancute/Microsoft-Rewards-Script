@@ -29,6 +29,16 @@ export class DailyCheckIn extends BaseActivity {
 
         this.oldBalance = Number(this.bot.userData.currentPoints ?? 0)
         const before = await this.getCheckInState()
+        // 旧版签到推广（give_eligible=false）本来就领不了，直接跳过，
+        // 不发起请求也不报 ERROR——否则每天都是一条假错误
+        if (before.status === 'unknown' && before.reason.includes('旧签到推广')) {
+            this.bot.logger.info(
+                this.bot.isMobile,
+                'DAILY-CHECK-IN',
+                `本账号的签到活动为旧版推广（不可领取），跳过 | reason=${before.reason}`
+            )
+            return false
+        }
         if (before.status === 'complete') {
             this.bot.logger.info(
                 this.bot.isMobile,
