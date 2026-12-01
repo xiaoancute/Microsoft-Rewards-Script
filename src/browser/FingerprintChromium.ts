@@ -117,6 +117,14 @@ export async function launchFingerprintChromium(
         stderr += chunk.toString()
         if (stderr.length > 4000) stderr = stderr.slice(-4000)
     })
+    proc.on('exit', (code, signal) => {
+        if (!closed) {
+            console.error(
+                `[fingerprint-chromium] 浏览器进程异常退出 | code=${code} signal=${signal} | stderr尾部: ${stderr.slice(-300)}`
+            )
+        }
+    })
+    let closed = false
 
     const alive = () => proc.exitCode === null
     try {
@@ -135,6 +143,7 @@ export async function launchFingerprintChromium(
         port,
         seed: options.seed,
         close: async () => {
+            closed = true
             await browser.close().catch(() => {})
             if (alive()) proc.kill('SIGKILL')
         }
