@@ -290,10 +290,26 @@ export default class BrowserFunc {
         }
     }
 
-    async bootstrap(page: Page): Promise<void> {
+    async bootstrap(pageInput: Page): Promise<void> {
+        let page = pageInput
         try {
             // /earn is the offers page
-            await page.goto(URLs.rewards.earn, { waitUntil: 'domcontentloaded' })
+            try {
+                await page.goto(URLs.rewards.earn, { waitUntil: 'domcontentloaded' })
+            } catch (error) {
+                // 渲染进程偶发崩溃：换一个新页面重试一次
+                const msg = error instanceof Error ? error.message : String(error)
+                if (!/Page crashed|Target closed|Target crashed/i.test(msg)) throw error
+                this.bot.logger.warn(
+                    this.bot.isMobile,
+                    'BOOTSTRAP',
+                    `页面渲染进程崩溃，重建页面重试 | ${msg.split('\n')[0]}`
+                )
+                const context = page.context()
+                await page.close().catch(() => {})
+                page = await context.newPage()
+                await page.goto(URLs.rewards.earn, { waitUntil: 'domcontentloaded' })
+            }
 
             // first-time welcome modal blocks the dashboard from rendering
             await this.dismissRewardsWelcomeDialog(page)
