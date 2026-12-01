@@ -1,4 +1,3 @@
-import fs from 'node:fs'
 import path from 'node:path'
 
 import type { Browser as PatchrightBrowser, BrowserContext } from 'patchright'
@@ -6,7 +5,7 @@ import { newInjectedContext } from 'fingerprint-injector'
 import { BrowserFingerprintWithHeaders, FingerprintGenerator } from 'fingerprint-generator'
 
 import type { MicrosoftRewardsBot } from '../index'
-import { loadSession, saveFingerprint } from '../util/SessionStore'
+import { loadSession, saveFingerprint, saveStorageState } from '../util/SessionStore'
 import { alignUserAgentVersion } from '../util/Fingerprint'
 import { fingerprintMatchesLocale } from '../util/Locale'
 import { formatBrowserProxyServer } from '../util/Proxy'
@@ -85,7 +84,9 @@ class Browser {
 
         // 源码级补丁浏览器：Canvas / Audio / 字体都在进程内按种子伪造，
         // 不同账号 = 不同"设备"，这是 JS 注入做不到的
-        if (engine === 'fingerprint-chromium') {
+        // 只在桌面端使用：fingerprint-chromium 不支持 --fingerprint-platform=android，
+        // 移动端需要真实 Android UA 才会计移动积分，因此继续走注入方案
+        if (engine === 'fingerprint-chromium' && !this.bot.isMobile) {
             return this.createFingerprintChromiumBrowser(account, chromium, headless)
         }
         // 只有 patchright 自带浏览器；playwright / rebrowser 复用同一份 Chromium
@@ -187,7 +188,20 @@ class Browser {
         }
 
         try {
-            const session = loadSession(this.bot.config.sessionPath, account.email, this.bot.isMobile)
+            let session = loadSession(this.bot.config.sessionPath, account.email, this.bot.isMobile)
+            // 移动端没有自己的会话时，复用桌面端的登录态（同一账号的 cookie 通用），
+            // 否则会重新走 OTP/无密码登录并失败
+            if (this.bot.isMobile && !session?.storageState) {
+                const desktopSession = loadSession(this.bot.config.sessionPath, account.email, false)
+                if (desktopSession?.storageState) {
+                    session = { ...(session ?? desktopSession), storageState: desktopSession.storageState }
+                    this.bot.logger.info(
+                        this.bot.isMobile,
+                        'BROWSER',
+                        '移动端复用桌面登录态，跳过登录流程'
+                    )
+                }
+            }
 
             if (session?.storageState) {
                 const ageMinutes = Math.max(0, Math.floor((Date.now() - session.updatedAt) / 60000))
@@ -389,32 +403,6 @@ class Browser {
 
         const context = handle.context
 
-        // 移动端 profile 不单独登录：直接复用桌面端导出的 cookie，
-        // 否则移动端会走一遍 OTP/无密码流程然后失败
-        if (this.bot.isMobile) {
-            const statePath = path.join(
-                this.bot.config.sessionPath,
-                'profiles',
-                account.email,
-                'storage-state.json'
-            )
-            try {
-                const state = JSON.parse(fs.readFileSync(statePath, 'utf8')) as {
-                    cookies?: Parameters<BrowserContext['addCookies']>[0]
-                }
-                if (state.cookies?.length) {
-                    await context.addCookies(state.cookies)
-                    this.bot.logger.info(
-                        this.bot.isMobile,
-                        'BROWSER',
-                        `移动端复用桌面登录态 | ${state.cookies.length} 个 cookie`
-                    )
-                }
-            } catch {
-                this.bot.logger.debug(this.bot.isMobile, 'BROWSER', '没有可复用的桌面登录态')
-            }
-        }
-
         const probe = await context.newPage()
         const live = await probe.evaluate(async () => {
             const nav = navigator as unknown as {
@@ -474,6 +462,13 @@ class Browser {
                 ...(live.model && { 'sec-ch-ua-model': `"${live.model}"` })
             }
         } as unknown as BrowserFingerprintWithHeaders
+
+        // 桌面端登录态写进 sessions.db，移动端（注入方案）会据此复用 cookie，
+        // 不会再去走一遍 OTP 登录
+        const state = await context.storageState().catch(() => null)
+        if (state) {
+            saveStorageState(this.bot.config.sessionPath, account.email, false, state)
+        }
 
         this.rememberHttpHeaders(this.bot.isMobile, fingerprint)
         this.syncHttpHeaders(this.bot.isMobile)
