@@ -15,7 +15,6 @@ import {
     fingerprintSeedFor,
     launchFingerprintChromium
 } from './FingerprintChromium'
-import { UserAgentManager } from './UserAgent'
 import { URLs } from '../constants/urls'
 import {
     findBundledChromium,
@@ -45,7 +44,6 @@ class Browser {
     private readonly bot: MicrosoftRewardsBot
     private readonly fingerprintGenerator = new FingerprintGenerator()
     private readonly httpHeadersByPlatform: { mobile?: Record<string, string>; desktop?: Record<string, string> } = {}
-    private readonly userAgentManager: UserAgentManager
     private static readonly BROWSER_ARGS = [
         '--mute-audio',
         '--no-first-run',
@@ -63,7 +61,6 @@ class Browser {
 
     constructor(bot: MicrosoftRewardsBot) {
         this.bot = bot
-        this.userAgentManager = new UserAgentManager(bot)
     }
 
     async createBrowser(account: Account): Promise<BrowserCreationResult> {
@@ -537,7 +534,9 @@ class Browser {
             locales: this.bot.accountLocale.acceptedLocales
         })
 
-        return this.userAgentManager.updateFingerprintUserAgent(fingerPrintData, isMobile)
+        // 不再用 UserAgentManager 覆盖 UA：它会按宿主系统+Edge 重新拼 UA，
+        // 把 fingerprint.desktopOs/browser 的配置冲掉（Linux 主机上会变成 Linux UA）
+        return fingerPrintData
     }
 
     /**
