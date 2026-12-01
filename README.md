@@ -301,6 +301,25 @@ docker compose restart          # 重启（不重建）
 | `sessionPath`               | 存储浏览器会话的目录                                                                                                                                                                                                      | `sessions`      | —                                     |
 | `headless`                  | 在后台运行浏览器                                                                                                                                                                                                          | `false`（可见） | Docker 强制 `true`                    |
 | `browserChannel`            | `chromium`（内置补丁版，推荐）或 `msedge`（系统真实 Edge；⚠️ 实验性：Edge 152 + Playwright 1.6x 访问 rewards.bing.com 会崩溃，见 [playwright#41438](https://github.com/microsoft/playwright/issues/41438)，修复后可重试） | `chromium`      | `CONFIG_BROWSER_CHANNEL`              |
+## 快速调参（config.sh）
+
+不想改 JSON 的话，直接编辑项目根目录的 `config.sh`（已加入 .gitignore，可复制 `config.sh.example`）：
+
+```bash
+SEARCH_DELAY_MIN=3        # 两次搜索间隔（分钟），建议不低于 2
+SEARCH_DELAY_MAX=6
+SEARCH_TARGET_RATIO_MAX=1.0   # 每天完成度
+READ_ARTICLES_MIN=4       # 读文篇数范围
+READ_ARTICLES_MAX=9
+STARTUP_JITTER_MAX=0      # 启动后随机延迟（分钟）
+HEADLESS=false
+BROWSER_ENGINE=fingerprint-chromium
+QUERY_ENGINES=china,personal
+CLUSTERS=1
+```
+
+保存后重跑 `./run.sh` 自动应用。
+
 | `browserEngine`             | `patchright`（默认，隐藏自动化痕迹，但 InitScript 实测不执行）、`playwright` / `rebrowser`（InitScript 正常，可伪装桌面系统）、`fingerprint-chromium`（源码级指纹浏览器，Canvas/Audio/字体按账号种子隔离，需解压到 `.browsers/`） | `patchright`    | `CONFIG_BROWSER_ENGINE`               |
 | `clusters`                  | 并发账户集群数                                                                                                                                                                                                            | `1`             | `CONFIG_CLUSTERS`                     |
 | `errorDiagnostics`          | 出错时保存诊断信息到 `diagnostics/`                                                                                                                                                                                       | `false`         | `CONFIG_ERROR_DIAGNOSTICS`            |

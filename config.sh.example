@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# ==========================================================
+#  用户可调配置（改完保存，下次 ./run.sh 自动生效）
+#  数值单位：分钟；布尔值用 true/false
+# ==========================================================
+
+# ---- 搜索节奏 ------------------------------------------------
+# 两次搜索之间的间隔（分钟）。越小越快，但"连续快速搜索"是微软
+# 风控最看重的信号之一，建议不要低于 2 分钟
+SEARCH_DELAY_MIN=3
+SEARCH_DELAY_MAX=6
+
+# 每天完成度：1.0 = 跑满全部配额，0.7 = 只做 70%（更像真人）
+SEARCH_TARGET_RATIO_MIN=0.7
+SEARCH_TARGET_RATIO_MAX=1.0
+
+# ---- 读文赚积分 ----------------------------------------------
+READ_ARTICLES_MIN=4
+READ_ARTICLES_MAX=9
+
+# ---- 启动行为 ------------------------------------------------
+# 开机/启动后随机延迟（分钟）。0 = 立即开始；你固定时刻开机的话
+# 可以设 5-30 打散时间
+STARTUP_JITTER_MAX=0
+
+# 当天已跑过就不再跑（推荐 true）
+SKIP_WHEN_COMPLETED=true
+
+# ---- 运行方式 ------------------------------------------------
+# false = 能看到浏览器窗口；true = 无界面（登录必须用 ./run.sh login 提前做好）
+HEADLESS=false
+
+# 浏览器引擎：fingerprint-chromium（推荐）/ rebrowser / patchright
+BROWSER_ENGINE=fingerprint-chromium
+
+# 搜索词来源：china=中国热搜, personal=queries/personal.json 你的词库
+QUERY_ENGINES=china,personal
+
+# 并发集群数：1 = 账号串行（推荐）；加大可并行但内存和风险都翻倍
+CLUSTERS=1

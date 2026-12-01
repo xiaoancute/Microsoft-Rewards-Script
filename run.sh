@@ -4,6 +4,7 @@
 #   ./run.sh                     自检 + 自动装依赖/编译 + 启动
 #   ./run.sh setup               配置向导（账号/区域/兴趣/节奏），不用手改文件
 #   ./run.sh login               打开浏览器手动登录（支持通行密钥/扫码/二次验证）
+#   可调参数写在本目录 config.sh（搜索间隔/完成度/引擎等），改完保存重跑即可
 #   ./run.sh check               只做自检，不启动
 #   ./run.sh build               强制重新编译
 #   ./run.sh clear list          查看已保存的登录 session
@@ -241,6 +242,14 @@ done <<< "$ACCOUNTS"
 if [ "$MODE" = "check" ]; then
     ok "自检通过，跑 ./run.sh 就能启动"
     exit 0
+fi
+
+# 用户可调配置：改 config.sh 即可，不用碰 JSON
+if [ -f config.sh ]; then
+    set -a
+    . ./config.sh
+    set +a
+    node ./scripts/main/applyShellConfig.js || warn "应用 config.sh 失败，沿用 config.json 原值"
 fi
 
 if [ ! -d node_modules ]; then

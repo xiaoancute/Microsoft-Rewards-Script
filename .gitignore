@@ -27,3 +27,4 @@ logs/
 /.workbuddy
 queries/personal.json
 /.browsers
+config.sh
