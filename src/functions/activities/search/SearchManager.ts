@@ -40,7 +40,7 @@ export class SearchManager {
 
     private describeQuota(enabled: boolean, quota: SearchQuota): string {
         if (!enabled) return `skip (disabled, ${quota.earned}/${quota.max})`
-        if (!quota.known) return 'skip (quota not provided)'
+        if (!quota.known) return 'skip (无独立移动配额：新等级体系搜索积分不分设备，桌面搜索即可拿满)'
         if (quota.remaining <= 0) return `skip (complete, ${quota.earned}/${quota.max})`
         return `run (${quota.earned}/${quota.max}, missing ${quota.remaining})`
     }
