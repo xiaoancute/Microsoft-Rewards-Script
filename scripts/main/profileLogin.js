@@ -104,6 +104,20 @@ for (const account of targets) {
     if (confirmed) {
         fs.mkdirSync(path.dirname(marker), { recursive: true })
         fs.writeFileSync(marker, new Date().toISOString() + '\n')
+        // 导出 cookie，供移动端 profile 复用（移动端不再单独登录）
+        const state = await handle.context.storageState().catch(() => null)
+        if (state) {
+            const statePath = path.join(
+                projectRoot,
+                config.sessionPath,
+                'profiles',
+                account.email,
+                'storage-state.json'
+            )
+            fs.mkdirSync(path.dirname(statePath), { recursive: true })
+            fs.writeFileSync(statePath, JSON.stringify(state, null, 2))
+            console.log(`[+] 已导出 ${state.cookies.length} 个 cookie，移动端会话会复用这份登录态`)
+        }
         console.log(`[+] ${account.email} 已标记为登录，状态保存在 profile 中`)
     } else {
         fs.rmSync(marker, { force: true })

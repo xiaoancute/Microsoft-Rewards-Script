@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 
 import type { Browser as PatchrightBrowser, BrowserContext } from 'patchright'
@@ -76,7 +77,9 @@ class Browser {
         // patchright 的 InitScript 走 Route 注入，实测不生效；要伪装 navigator.platform
         // 等 JS 层指纹必须换 playwright 驱动
         const engine = this.bot.config.browserEngine ?? 'patchright'
-        const enginePackage = engine === 'rebrowser' ? 'rebrowser-playwright' : engine
+        // fingerprint-chromium 不是 npm 包，用 rebrowser-playwright 通过 CDP 连接它
+        const enginePackage =
+            engine === 'fingerprint-chromium' ? 'rebrowser-playwright' : engine === 'rebrowser' ? 'rebrowser-playwright' : engine
         const engineModule = await import(enginePackage)
         const chromium = (engineModule as unknown as typeof import('patchright')).chromium
 
@@ -385,6 +388,33 @@ class Browser {
         )
 
         const context = handle.context
+
+        // 移动端 profile 不单独登录：直接复用桌面端导出的 cookie，
+        // 否则移动端会走一遍 OTP/无密码流程然后失败
+        if (this.bot.isMobile) {
+            const statePath = path.join(
+                this.bot.config.sessionPath,
+                'profiles',
+                account.email,
+                'storage-state.json'
+            )
+            try {
+                const state = JSON.parse(fs.readFileSync(statePath, 'utf8')) as {
+                    cookies?: Parameters<BrowserContext['addCookies']>[0]
+                }
+                if (state.cookies?.length) {
+                    await context.addCookies(state.cookies)
+                    this.bot.logger.info(
+                        this.bot.isMobile,
+                        'BROWSER',
+                        `移动端复用桌面登录态 | ${state.cookies.length} 个 cookie`
+                    )
+                }
+            } catch {
+                this.bot.logger.debug(this.bot.isMobile, 'BROWSER', '没有可复用的桌面登录态')
+            }
+        }
+
         const probe = await context.newPage()
         const live = await probe.evaluate(async () => {
             const nav = navigator as unknown as {

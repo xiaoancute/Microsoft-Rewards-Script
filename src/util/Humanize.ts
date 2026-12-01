@@ -119,7 +119,12 @@ export async function applyStartupJitter(): Promise<void> {
 
     const minutes = min + Math.random() * (max - min)
     const ms = Math.round(minutes * 60_000)
-    bot?.logger.info('main', 'HUMANIZE', `启动抖动 | 随机等待 ${(ms / 60_000).toFixed(1)} 分钟后开始`)
+    const eta = new Date(Date.now() + ms).toLocaleTimeString('zh-CN', { hour12: false })
+    bot?.logger.info(
+        'main',
+        'HUMANIZE',
+        `启动抖动 | 随机等待 ${(ms / 60_000).toFixed(1)} 分钟，预计 ${eta} 开始（想立即开始就把 humanize.startupJitter 设为 0）`
+    )
     await new Promise<void>(resolve => setTimeout(resolve, ms))
 }
 

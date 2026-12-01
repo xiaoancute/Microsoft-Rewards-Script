@@ -79,7 +79,8 @@ config.humanize = {
     quietHours: [],
     searchTargetRatio: { min: 0.7, max: 1.0 },
     readToEarnArticles: { min: 4, max: 9 },
-    startupJitter: { min: 2, max: 25 }
+    // 默认不延迟启动：想打散开机时刻再手动改大
+    startupJitter: { min: 0, max: 0 }
 }
 config.debugLogs = config.debugLogs ?? false
 
