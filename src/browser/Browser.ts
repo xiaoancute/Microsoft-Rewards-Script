@@ -15,6 +15,7 @@ import {
     fingerprintSeedFor,
     launchFingerprintChromium
 } from './FingerprintChromium'
+import { buildFingerprintHardeningScript } from './InjectNoise'
 import { URLs } from '../constants/urls'
 import {
     findBundledChromium,
@@ -342,6 +343,26 @@ class Browser {
             )
             this.bot.logger.debug(this.bot.isMobile, 'BROWSER-FINGERPRINT', JSON.stringify(fingerprint))
 
+            // 指纹一致性加固：Canvas/Audio 噪声（按账号种子）、Worker 平台、字体白名单
+            if (!useNativeFingerprint) {
+                const nav = fingerprint.fingerprint.navigator as {
+                    platform?: string
+                    languages?: string[]
+                    hardwareConcurrency?: number
+                    deviceMemory?: number
+                }
+                await context.addInitScript({
+                    content: buildFingerprintHardeningScript({
+                        seed: this.fingerprintSeedFor(account.email, this.bot.isMobile),
+                        platform: nav.platform ?? 'Win32',
+                        languages: this.bot.accountLocale.acceptedLocales,
+                        hardwareConcurrency: nav.hardwareConcurrency ?? 8,
+                        deviceMemory: nav.deviceMemory
+                    })
+                })
+                this.bot.logger.info(this.bot.isMobile, 'BROWSER', '已注入指纹一致性加固（Canvas/Audio 噪声、Worker 平台、字体白名单）')
+            }
+
             return { context, fingerprint }
         } catch (error) {
             await browser.close().catch(() => {})
@@ -541,6 +562,17 @@ class Browser {
         const picked = isMobile ? this.httpHeadersByPlatform.mobile : this.httpHeadersByPlatform.desktop
         if (!picked) return
         this.bot.http?.setDefaultHeaders(picked)
+    }
+
+    /** 账号+平台维度的稳定种子：同账号同平台固定，不同账号不同 */
+    private fingerprintSeedFor(email: string, isMobile: boolean): number {
+        let h = 2166136261
+        const s = `${email}:${isMobile ? 'mobile' : 'desktop'}`
+        for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i)
+            h = Math.imul(h, 16777619)
+        }
+        return h >>> 0
     }
 
     async generateFingerprint(isMobile: boolean): Promise<BrowserFingerprintWithHeaders> {
